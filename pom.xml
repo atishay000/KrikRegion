@@ -1,10 +1,11 @@
-<project>
+project xmlns="http://apache.org"
+         xmlns:xsi="http://w3.org"
+         xsi:schemaLocation="http://apache.org http://apache.org">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.krik</groupId>
     <artifactId>KrikRegion</artifactId>
-    <version>1.0.0</version>
-    <packaging>jar</packaging>
+    <version>1.0</version>
 
     <properties>
         <maven.compiler.source>17</maven.compiler.source>
@@ -15,7 +16,7 @@
     <repositories>
         <repository>
             <id>spigot-repo</id>
-            <url>https://spigotmc.org</url>
+            <url>https://hub.spigotmc.org/nexus/content/repositories/snapshots/</url>
         </repository>
     </repositories>
 
