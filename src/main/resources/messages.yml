@@ -1,0 +1,8 @@
+# KrikRegion Custom Messages (& color codes use karein)
+protected: "&cYeh region &e%region% &cprotected hai!"
+wand-given: "&aRegion Wand (Wooden Axe) mil gayi hai!"
+pos1-set: "&aPosition 1 set: &e%x%, %y%, %z%"
+pos2-set: "&aPosition 2 set: &e%x%, %y%, %z%"
+region-created: "&aRegion &e%region% &asafaltapurvak protect ho gaya hai! (Full height protected)"
+settings-saved: "&aRegion &e%region% &aki settings save ho gayi hain!"
+teleported: "&aAap region &e%region% &apar teleport ho gaye hain!"
