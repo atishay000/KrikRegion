@@ -28,13 +28,14 @@ import cn.nukkit.level.Location;
 import cn.nukkit.level.Position;
 import cn.nukkit.plugin.PluginBase;
 import cn.nukkit.utils.Config;
-
+import cn.nukkit.utils.TextFormat;
 import java.io.File;
 import java.util.*;
 
 public class Main extends PluginBase implements Listener {
 
     private Config regionsConfig;
+    private Config messages;
     private final Map<String, Position> pos1Map = new HashMap<>();
     private final Map<String, Position> pos2Map = new HashMap<>();
     private final Map<String, String> selectedRegion = new HashMap<>();
@@ -47,11 +48,18 @@ public class Main extends PluginBase implements Listener {
     @Override
     public void onEnable() {
         getDataFolder().mkdirs();
+                this.saveDefaultConfig();
+        this.saveResource("messages.yml", false);
+        this.messages = new Config(new File(this.getDataFolder(), "messages.yml"), Config.YAML);
         regionsConfig = new Config(new File(getDataFolder(), "regions.yml"), Config.YAML);
         getServer().getPluginManager().registerEvents(this, this);
         getLogger().info("§aKrikRegion (GamePE Style) enabled successfully!");
     }
-
+    public String getMsg(String key) {
+        String prefix = this.getConfig().getString("prefix", "&6&lKrikCraft &8» &r");
+        String text = this.messages.getString(key, "&cMessage not found: " + key);
+        return TextFormat.colorize('&', prefix + text);
+    }
     @Override
     public void onDisable() {
         if (regionsConfig != null) {
@@ -62,7 +70,7 @@ public class Main extends PluginBase implements Listener {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player)) {
-            sender.sendMessage(PREFIX + "§cYeh command sirf game ke andar chala sakte hain.");
+            sender.sendMessage(PREFIX + "§cWork only in game.");
             return true;
         }
 
@@ -86,7 +94,7 @@ public class Main extends PluginBase implements Listener {
 
             case "wand":
                 player.getInventory().addItem(Item.get(Item.WOODEN_AXE, 0, 1));
-                player.sendMessage(PREFIX + "§aAapko Region Wand (Wooden Axe) mil gayi hai! Left-click se Pos1 aur Right-click se Pos2 set karein.");
+                player.sendMessage(PREFIX + "§aYou received Wand! Left-click to Pos1 and Right-click to Pos2.");
                 break;
 
             case "create":
@@ -142,7 +150,7 @@ public class Main extends PluginBase implements Listener {
 
         FormWindowSimple form = new FormWindowSimple(
                 "§l§0Region Protection Menu",
-                "§7Apni zameen aur ghar ko protect karein:\n" +
+                "§7Portect your area:\n" +
                 "§ePos 1: §f" + p1 + "\n" +
                 "§ePos 2: §f" + p2
         );
@@ -150,7 +158,7 @@ public class Main extends PluginBase implements Listener {
         form.addButton(new ElementButton("§l§2Set Position 1\n§r§8Apni current location mark karein"));
         form.addButton(new ElementButton("§l§2Set Position 2\n§r§8Doosra corner mark karein"));
         form.addButton(new ElementButton("§l§1Create Region\n§r§8Naya region claim karein"));
-        form.addButton(new ElementButton("§l§6My Regions\n§r§8Apne regions manage karein"));
+        form.addButton(new ElementButton("§l§6My Regions\n§r§8Manage your regions"));
         form.addButton(new ElementButton("§l§5Get Region Wand\n§r§8Wooden Axe se pos set karein"));
         form.addButton(new ElementButton("§l§cClose Menu"));
 
@@ -160,13 +168,13 @@ public class Main extends PluginBase implements Listener {
     private void openCreateMenu(Player player) {
         String name = player.getName();
         if (!pos1Map.containsKey(name) || !pos2Map.containsKey(name)) {
-            player.sendMessage(PREFIX + "§cPehle Pos 1 aur Pos 2 dono set karein!");
+            player.sendMessage(PREFIX + "§cFirst select pos1 and pos2!");
             return;
         }
 
         FormWindowCustom form = new FormWindowCustom("§l§0Create New Region");
         form.addElement(new ElementLabel("§7Pos 1: §e" + formatPos(pos1Map.get(name)) + "\n§7Pos 2: §e" + formatPos(pos2Map.get(name))));
-        form.addElement(new ElementInput("§lRegion Ka Naam Likhein:", "jaise: myhome"));
+        form.addElement(new ElementInput("§lRegion Name:", "like: myhome"));
         player.showFormWindow(form);
     }
 
@@ -176,7 +184,7 @@ public class Main extends PluginBase implements Listener {
 
         FormWindowSimple form = new FormWindowSimple(
                 "§l§0My Regions (" + owned.size() + ")",
-                owned.isEmpty() ? "§cAapne abhi tak koi region create nahi kiya hai." : "§7Manage karne ke liye region chunein:"
+                owned.isEmpty() ? "§cYou didn't created rg." : "§7Select a region to manage:"
         );
 
         for (String rg : owned) {
@@ -190,7 +198,7 @@ public class Main extends PluginBase implements Listener {
 
     private void openManageRegionMenu(Player player, String rgName) {
         if (!regionsConfig.exists("regions." + rgName)) {
-            player.sendMessage(PREFIX + "§cYeh region exist nahi karta.");
+            player.sendMessage(PREFIX + "§cThis rg didn't exist.");
             return;
         }
 
