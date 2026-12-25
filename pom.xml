@@ -1,4 +1,5 @@
-project xmlns="http://apache.org"
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://apache.org"
          xmlns:xsi="http://w3.org"
          xsi:schemaLocation="http://apache.org http://apache.org">
     <modelVersion>4.0.0</modelVersion>
@@ -16,7 +17,7 @@ project xmlns="http://apache.org"
     <repositories>
         <repository>
             <id>spigot-repo</id>
-            <url>https://hub.spigotmc.org/nexus/content/repositories/snapshots/</url>
+            <url>https://spigotmc.org</url>
         </repository>
     </repositories>
 
