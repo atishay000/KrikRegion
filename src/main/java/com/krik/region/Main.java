@@ -94,10 +94,13 @@ public class Main extends PluginBase implements Listener {
                 setPos2(player, player.getPosition());
                 break;
 
-            case "wand":
-                player.getInventory().addItem(Item.get(Item.WOODEN_AXE, 0, 1));
-                player.sendMessage(getMsg("wand-received"));
-                break;
+                 case "wand":
+            Item wand = Item.get(Item.WOODEN_AXE, 0, 1);
+            String wandName = this.getConfig().getString("wand-name", "&r&6&lʀᴇɢɪᴏɴ ᴡᴀɴᴅ");
+            wand.setCustomName(TextFormat.colorize('&', wandName));
+            player.getInventory().addItem(wand);
+            player.sendMessage(getMsg("wand-received"));
+            break;
 
             case "create":
                 if (args.length < 2) {
