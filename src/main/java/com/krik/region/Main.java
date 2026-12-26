@@ -59,6 +59,24 @@ public class Main extends PluginBase implements Listener {
 
         getServer().getPluginManager().registerEvents(this, this);
         getLogger().info("§aKrikRegion (KrikCraft GamePE Style) successfully enabled!");
+                getServer().getScheduler().scheduleDelayedTask(this, () -> {
+            for (cn.nukkit.command.Command cmd : getServer().getCommandMap().getCommands().values()) {
+                String desc = cmd.getDescription();
+                if (desc != null && !desc.isEmpty()) {
+                    cmd.setDescription(toSmallCaps(desc));
+                }
+            }
+        }, 1);
+    }
+    private String toSmallCaps(String text) {
+        String normal = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        String small  = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ";
+        StringBuilder sb = new StringBuilder();
+        for (char c : text.toCharArray()) {
+            int index = normal.indexOf(c);
+            sb.append(index != -1 ? small.charAt(index) : c);
+        }
+        return sb.toString();
     }
 
     @Override
