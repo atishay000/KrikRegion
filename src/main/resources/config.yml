@@ -1,4 +1,4 @@
-# KrikRegion Main Settings
-prefix: "&6&lKrikCraft &8» &r"
-wand-id: 271 # Wooden Axe
-full-height: true
+# KrikCraft rg Settings
+prefix: "&8[&b&lKrik&cCraft&8] &r"
+max-regions-per-player: 50
+max-region-size: 5000
