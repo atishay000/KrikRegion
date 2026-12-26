@@ -273,7 +273,9 @@ public class Main extends PluginBase implements Listener {
                     openMyRegionsMenu(player);
                     break;
                 case 4:
-                    player.getInventory().addItem(Item.get(Item.WOODEN_AXE, 0, 1));
+                    Item guiWand = Item.get(Item.WOODEN_AXE, 0, 1);
+                    guiWand.setCustomName(TextFormat.colorize('&', this.getConfig().getString("wand-name", "&6&lKrik Wand")));
+                    player.getInventory().addItem(guiWand);
                     player.sendMessage(getMsg("wand-received"));
                     break;
             }
@@ -544,6 +546,12 @@ public class Main extends PluginBase implements Listener {
     @EventHandler
     public void onBlockBreak(BlockBreakEvent event) {
         Player player = event.getPlayer();
+        Item item = player.getInventory().getItemInHand();
+if (item != null && item.getId() == Item.WOODEN_AXE) {
+    setPos1(player, event.getBlock().getLocation());
+    return;
+}
+
         if (!canBuild(player, event.getBlock().getLocation())) {
             event.setCancelled(true);
             player.sendMessage(getMsg("no-build-permission"));
@@ -565,17 +573,15 @@ public class Main extends PluginBase implements Listener {
         Block block = event.getBlock();
         Item item = event.getItem();
 
-        if (item != null && item.getId() == Item.WOODEN_AXE && block != null && block.getId() != 0) {
-            if (event.getAction() == PlayerInteractEvent.Action.LEFT_CLICK_BLOCK) {
-                setPos1(player, block.getLocation());
-                event.setCancelled(true);
-                return;
-            } else if (event.getAction() == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) {
-                setPos2(player, block.getLocation());
-                event.setCancelled(true);
-                return;
-            }
-        }
+        if (item != null && item.getId() == Item.WOODEN_AXE) {
+    if (event.getAction() == PlayerInteractEvent.Action.LEFT_CLICK_BLOCK) {
+        setPos1(player, block.getLocation());
+        return;
+    } else if (event.getAction() == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) {
+        setPos2(player, block.getLocation());
+        return;
+    }
+}
 
         if (block != null && !canBuild(player, block.getLocation())) {
             event.setCancelled(true);
