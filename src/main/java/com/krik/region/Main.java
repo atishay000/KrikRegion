@@ -1,3 +1,4 @@
+package com.krik.region;
 import cn.nukkit.Player;
 import cn.nukkit.block.Block;
 import cn.nukkit.command.Command;
