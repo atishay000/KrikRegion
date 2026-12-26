@@ -1,4 +1,9 @@
 package com.krik.region;
+
+import cn.nukkit.nbt.NBTIO;
+import cn.nukkit.nbt.tag.CompoundTag;
+import cn.nukkit.network.protocol.BlockEntityDataPacket;
+import java.nio.ByteOrder;
 import cn.nukkit.Player;
 import cn.nukkit.block.Block;
 import cn.nukkit.command.Command;
@@ -325,11 +330,76 @@ public class Main extends PluginBase implements Listener {
     private void setPos1(Player player, Position pos) {
         pos1Map.put(player.getName(), pos.floor());
         player.sendMessage(getMsg("pos1-set").replace("{pos}", formatPos(pos)));
+        showSelectionBox(player, pos1Map.get(player.getName()), pos2Map.get(player.getName()));
     }
 
     private void setPos2(Player player, Position pos) {
         pos2Map.put(player.getName(), pos.floor());
         player.sendMessage(getMsg("pos2-set").replace("{pos}", formatPos(pos)));
+        showSelectionBox(player, pos1Map.get(player.getName()), pos2Map.get(player.getName()));
+    }
+    private final Map<String, Position> activeBoxBlock = new HashMap<>();
+
+    private void showSelectionBox(Player player, Position p1, Position p2) {
+        if (p1 == null || p2 == null || !p1.getLevel().equals(p2.getLevel())) return;
+
+        hideSelectionBox(player);
+
+        int minX = Math.min(p1.getFloorX(), p2.getFloorX());
+        int minY = Math.min(p1.getFloorY(), p2.getFloorY());
+        int minZ = Math.min(p1.getFloorZ(), p2.getFloorZ());
+
+        int maxX = Math.max(p1.getFloorX(), p2.getFloorX());
+        int maxY = Math.max(p1.getFloorY(), p2.getFloorY());
+        int maxZ = Math.max(p1.getFloorZ(), p2.getFloorZ());
+
+        int sizeX = (maxX - minX) + 1;
+        int sizeY = (maxY - minY) + 1;
+        int sizeZ = (maxZ - minZ) + 1;
+
+        int bx = minX;
+        int by = Math.max(1, minY - 1);
+        int bz = minZ;
+
+        Block fakeBlock = Block.get(Block.STRUCTURE_BLOCK);
+        fakeBlock.x = bx;
+        fakeBlock.y = by;
+        fakeBlock.z = bz;
+        fakeBlock.level = player.getLevel();
+        player.getLevel().sendBlocks(new Player[]{player}, new Block[]{fakeBlock});
+
+        try {
+            CompoundTag nbt = new CompoundTag()
+                    .putString("id", "StructureBlock")
+                    .putInt("x", bx)
+                    .putInt("y", by)
+                    .putInt("z", bz)
+                    .putInt("data", 1)
+                    .putInt("xStructureOffset", minX - bx)
+                    .putInt("yStructureOffset", minY - by)
+                    .putInt("zStructureOffset", minZ - bz)
+                    .putInt("xStructureSize", sizeX)
+                    .putInt("yStructureSize", sizeY)
+                    .putInt("zStructureSize", sizeZ)
+                    .putByte("showBoundingBox", (byte) 1);
+
+            BlockEntityDataPacket pk = new BlockEntityDataPacket();
+            pk.x = bx;
+            pk.y = by;
+            pk.z = bz;
+            pk.namedTag = NBTIO.write(nbt, ByteOrder.LITTLE_ENDIAN, true);
+            player.dataPacket(pk);
+
+            activeBoxBlock.put(player.getName(), new Position(bx, by, bz, player.getLevel()));
+        } catch (Exception ignored) {}
+    }
+
+    private void hideSelectionBox(Player player) {
+        Position old = activeBoxBlock.remove(player.getName());
+        if (old != null && old.getLevel() != null) {
+            Block realBlock = old.getLevel().getBlock(old);
+            player.getLevel().sendBlocks(new Player[]{player}, new Block[]{realBlock});
+        }
     }
 
     private void createRegion(Player player, String rgName) {
@@ -399,6 +469,7 @@ public class Main extends PluginBase implements Listener {
 
         pos1Map.remove(pName);
         pos2Map.remove(pName);
+        hideSelectionBox(player);
 
         player.sendMessage(getMsg("region-created").replace("{region}", rgName));
     }
