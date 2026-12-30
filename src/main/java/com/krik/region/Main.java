@@ -20,6 +20,7 @@ import cn.nukkit.event.inventory.InventoryPickupItemEvent;
 import cn.nukkit.event.player.PlayerDropItemEvent;
 import cn.nukkit.event.player.PlayerFormRespondedEvent;
 import cn.nukkit.event.player.PlayerInteractEvent;
+import cn.nukkit.event.player.PlayerQuitEvent;
 import cn.nukkit.form.element.*;
 import cn.nukkit.form.response.FormResponseCustom;
 import cn.nukkit.form.response.FormResponseSimple;
@@ -28,11 +29,17 @@ import cn.nukkit.form.window.FormWindowSimple;
 import cn.nukkit.item.Item;
 import cn.nukkit.level.Location;
 import cn.nukkit.level.Position;
+import cn.nukkit.math.Vector3;
+import cn.nukkit.nbt.NBTIO;
+import cn.nukkit.nbt.tag.CompoundTag;
+import cn.nukkit.network.protocol.BlockEntityDataPacket;
+import cn.nukkit.network.protocol.UpdateBlockPacket;
 import cn.nukkit.plugin.PluginBase;
 import cn.nukkit.utils.Config;
 import cn.nukkit.utils.TextFormat;
 
 import java.io.File;
+import java.nio.ByteOrder;
 import java.util.*;
 
 public class Main extends PluginBase implements Listener {
@@ -42,6 +49,7 @@ public class Main extends PluginBase implements Listener {
 
     private final Map<String, Position> pos1Map = new HashMap<>();
     private final Map<String, Position> pos2Map = new HashMap<>();
+    private final Map<String, Position> fakeBoxPosMap = new HashMap<>();
     private final Map<String, String> selectedRegion = new HashMap<>();
 
     @Override
@@ -50,7 +58,7 @@ public class Main extends PluginBase implements Listener {
         this.regionsConfig = new Config(new File(this.getDataFolder(), "regions.yml"), Config.YAML);
         this.messages = new Config(new File(this.getDataFolder(), "messages.yml"), Config.YAML);
         this.getServer().getPluginManager().registerEvents(this, this);
-        this.getLogger().info(TextFormat.GREEN + "KrikRegion (WorldEdit //wand + English Menu + Working Flags) enabled!");
+        this.getLogger().info(TextFormat.GREEN + "KrikRegion (3D Border + WorldEdit //wand + English Menu + Flags) enabled!");
     }
 
     @Override
@@ -91,6 +99,13 @@ public class Main extends PluginBase implements Listener {
                     }
                     deleteRegion(player, args[1]);
                     break;
+                case "hide":
+                case "clear":
+                    hideSelectionBox(player);
+                    pos1Map.remove(player.getName());
+                    pos2Map.remove(player.getName());
+                    player.sendMessage("§eSelection border hidden.");
+                    break;
                 default:
                     openMainMenu(player);
                     break;
@@ -98,6 +113,88 @@ public class Main extends PluginBase implements Listener {
             return true;
         }
         return false;
+    }
+
+    // ==================== 3D BORDER LINES (STRUCTURE BLOCK PACKET) ====================
+
+    private void showSelectionBox(Player player) {
+        Position p1 = pos1Map.get(player.getName());
+        Position p2 = pos2Map.get(player.getName());
+        if (p1 == null) return;
+        if (p2 == null) p2 = p1;
+
+        if (!p1.getLevel().getFolderName().equals(p2.getLevel().getFolderName())) return;
+
+        // Purani border box hatayein taaki duplicate lines na banein
+        hideSelectionBox(player);
+
+        int minX = Math.min(p1.getFloorX(), p2.getFloorX());
+        int maxX = Math.max(p1.getFloorX(), p2.getFloorX());
+        int minY = Math.min(p1.getFloorY(), p2.getFloorY());
+        int maxY = Math.max(p1.getFloorY(), p2.getFloorY());
+        int minZ = Math.min(p1.getFloorZ(), p2.getFloorZ());
+        int maxZ = Math.max(p1.getFloorZ(), p2.getFloorZ());
+
+        int sizeX = (maxX - minX) + 1;
+        int sizeY = (maxY - minY) + 1;
+        int sizeZ = (maxZ - minZ) + 1;
+
+        int boxX = minX;
+        int boxY = Math.max(0, minY - 1);
+        int boxZ = minZ;
+        int offsetY = minY - boxY;
+
+        // 1. Fake Structure Block packet bhejein (ID 252)
+        UpdateBlockPacket blockPk = new UpdateBlockPacket();
+        blockPk.x = boxX;
+        blockPk.y = boxY;
+        blockPk.z = boxZ;
+        blockPk.flags = UpdateBlockPacket.FLAG_NETWORK;
+        blockPk.blockRuntimeId = Block.get(252).getRuntimeId();
+        player.dataPacket(blockPk);
+
+        // 2. Bounding Box NBT data bhejein
+        try {
+            CompoundTag nbt = new CompoundTag()
+                    .putString("id", "StructureBlock")
+                    .putInt("x", boxX)
+                    .putInt("y", boxY)
+                    .putInt("z", boxZ)
+                    .putInt("xStructureOffset", 0)
+                    .putInt("yStructureOffset", offsetY)
+                    .putInt("zStructureOffset", 0)
+                    .putInt("xStructureSize", sizeX)
+                    .putInt("yStructureSize", sizeY)
+                    .putInt("zStructureSize", sizeZ)
+                    .putByte("showBoundingBox", 1)
+                    .putInt("data", 1);
+
+            BlockEntityDataPacket bePk = new BlockEntityDataPacket();
+            bePk.x = boxX;
+            bePk.y = boxY;
+            bePk.z = boxZ;
+            bePk.namedTag = NBTIO.write(nbt, ByteOrder.LITTLE_ENDIAN, true);
+            player.dataPacket(bePk);
+
+            fakeBoxPosMap.put(player.getName(), new Position(boxX, boxY, boxZ, p1.getLevel()));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void hideSelectionBox(Player player) {
+        Position oldPos = fakeBoxPosMap.remove(player.getName());
+        if (oldPos != null && oldPos.getLevel() != null) {
+            oldPos.getLevel().sendBlocks(new Player[]{player}, new Vector3[]{oldPos});
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        String name = event.getPlayer().getName();
+        pos1Map.remove(name);
+        pos2Map.remove(name);
+        fakeBoxPosMap.remove(name);
+        selectedRegion.remove(name);
     }
 
     // ==================== REGION LOGIC ====================
@@ -151,6 +248,12 @@ public class Main extends PluginBase implements Listener {
         regionsConfig.set(name + ".flags.fire", false);
 
         regionsConfig.save();
+
+        // Region create hone ke baad border lines hide karein
+        hideSelectionBox(player);
+        pos1Map.remove(player.getName());
+        pos2Map.remove(player.getName());
+
         player.sendMessage("§aRegion §e" + name + " §acreated! Open §b/rg §ato edit flags.");
     }
 
@@ -323,7 +426,7 @@ public class Main extends PluginBase implements Listener {
     public void openGuideMenu(Player player) {
         String guideText = "§eHow to protect your area:\n\n" +
                 "§f1. Type §b//wand §fto get the WorldEdit Axe.\n" +
-                "§f2. Select §aPos1 §f(Left-Click) and §aPos2 §f(Right-Click).\n" +
+                "§f2. Select §aPos1 §f(Left-Click) and §aPos2 §f(Right-Click) — 3D border lines will appear.\n" +
                 "§f3. Open §b/rg §f-> §aCreate Region§f.\n" +
                 "§f4. Use §aRegion Management §fto toggle PvP, Block Break, Block Place, Chest, and other flags.";
         FormWindowSimple form = new FormWindowSimple("Region Guide", guideText);
@@ -414,16 +517,15 @@ public class Main extends PluginBase implements Listener {
 
     // ==================== WORLDEDIT //WAND SYNC & WORKING FLAGS ====================
 
-    // MONITOR priority ensures this runs even if WorldEdit cancels the block break event
     @EventHandler(priority = EventPriority.MONITOR)
     public void onBlockBreak(BlockBreakEvent event) {
         Player p = event.getPlayer();
         Block b = event.getBlock();
 
-        // Sync Pos1 with WorldEdit //wand (Wooden Axe) without blocking WorldEdit
         if (p.getInventory().getItemInHand().getId() == Item.WOODEN_AXE) {
             pos1Map.put(p.getName(), b.getLocation());
-            p.sendActionBar("§a[KrikRegion] Pos1 synced: §e" + b.getFloorX() + ", " + b.getFloorY() + ", " + b.getFloorZ());
+            showSelectionBox(p);
+            p.sendActionBar("§a[KrikRegion] Pos1: §e" + b.getFloorX() + ", " + b.getFloorY() + ", " + b.getFloorZ());
             return;
         }
 
@@ -449,22 +551,22 @@ public class Main extends PluginBase implements Listener {
         }
     }
 
-    // MONITOR priority ensures Pos1/Pos2 syncs even when WorldEdit cancels the interact event
     @EventHandler(priority = EventPriority.MONITOR)
     public void onInteract(PlayerInteractEvent event) {
         Player p = event.getPlayer();
         Block b = event.getBlock();
         if (b == null) return;
 
-        // Sync Pos1 & Pos2 with WorldEdit //wand (Wooden Axe) without blocking WorldEdit
         if (p.getInventory().getItemInHand().getId() == Item.WOODEN_AXE) {
             if (event.getAction() == PlayerInteractEvent.Action.LEFT_CLICK_BLOCK) {
                 pos1Map.put(p.getName(), b.getLocation());
-                p.sendActionBar("§a[KrikRegion] Pos1 synced: §e" + b.getFloorX() + ", " + b.getFloorY() + ", " + b.getFloorZ());
+                showSelectionBox(p);
+                p.sendActionBar("§a[KrikRegion] Pos1: §e" + b.getFloorX() + ", " + b.getFloorY() + ", " + b.getFloorZ());
                 return;
             } else if (event.getAction() == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) {
                 pos2Map.put(p.getName(), b.getLocation());
-                p.sendActionBar("§a[KrikRegion] Pos2 synced: §e" + b.getFloorX() + ", " + b.getFloorY() + ", " + b.getFloorZ());
+                showSelectionBox(p);
+                p.sendActionBar("§a[KrikRegion] Pos2: §e" + b.getFloorX() + ", " + b.getFloorY() + ", " + b.getFloorZ());
                 return;
             }
         }
