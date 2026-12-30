@@ -22,7 +22,7 @@ import cn.nukkit.event.inventory.InventoryPickupItemEvent;
 import cn.nukkit.event.player.PlayerDropItemEvent;
 import cn.nukkit.event.player.PlayerFormRespondedEvent;
 import cn.nukkit.event.player.PlayerInteractEvent;
-import cn.nukkit.event.player.PlayerQuitEvent;
+import cn.nukkit.level.GlobalBlockPalette;
 import cn.nukkit.form.element.ElementButton;
 import cn.nukkit.form.element.ElementButtonImageData;
 import cn.nukkit.form.element.ElementInput;
@@ -318,7 +318,7 @@ public class Main extends PluginBase implements Listener {
         blockPk.x = pos2.getFloorX();
         blockPk.y = pos2.getFloorY();
         blockPk.z = pos2.getFloorZ();
-        blockPk.blockRuntimeId = Block.get(252, 0).getRuntimeId();
+        blockPk.blockRuntimeId = GlobalBlockPalette.getOrCreateRuntimeId(252, 0);
         blockPk.flags = UpdateBlockPacket.FLAG_NETWORK;
         player.dataPacket(blockPk);
 
@@ -362,7 +362,7 @@ public class Main extends PluginBase implements Listener {
             resetPk.x = old.getFloorX();
             resetPk.y = old.getFloorY();
             resetPk.z = old.getFloorZ();
-            resetPk.blockRuntimeId = old.getLevel().getBlock(old).getRuntimeId();
+            resetPk.blockRuntimeId = GlobalBlockPalette.getOrCreateRuntimeId(old.getLevel().getFullBlock(old.getFloorX(), old.getFloorY(), old.getFloorZ()));
             resetPk.flags = UpdateBlockPacket.FLAG_NETWORK;
             player.dataPacket(resetPk);
         }
