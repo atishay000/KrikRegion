@@ -1,19 +1,22 @@
 name: KrikRegion
 main: com.krik.region.Main
-version: "1.0"
+version: "1.0.0"
 api: ["1.0.0"]
 author: KrikCraft
-description: GamePE style Region Protection and /rg UI Menu for Nukkit
+description: GamePE style Region Protection with English UI & Working Flags
+softdepend: [WorldEdit, FastAsyncWorldEdit]
 
 commands:
   rg:
-    description: Open GamePE style Region Menu
-    usage: "/rg [menu|pos1|pos2|create|delete|addmember|removemember|list]"
+    description: Open KrikRegion menu and manage regions
+    usage: "/rg [claim|list|info|delete|hide]"
     aliases: [region, rgmenu]
     permission: krikregion.use
 
 permissions:
   krikregion.use:
+    description: Allows players to use /rg menu and claim regions
     default: true
   krikregion.admin:
+    description: Allows admins to bypass and manage all regions
     default: op
