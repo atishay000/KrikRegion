@@ -938,22 +938,19 @@ public class Main extends PluginBase implements Listener {
         listedRegionsMap.remove(id);
     }
 
-    private boolean isContainer(int id) {
-        return id == BlockID.CHEST || id == BlockID.TRAPPED_CHEST || id == BlockID.ENDER_CHEST ||
-               id == BlockID.FURNACE || id == BlockID.BURNING_FURNACE || id == BlockID.HOPPER_BLOCK ||
-               id == BlockID.DROPPER || id == BlockID.DISPENSER || id == BlockID.SHULKER_BOX ||
-               id == BlockID.UNDYED_SHULKER_BOX || id == BlockID.BARREL || id == BlockID.BLAST_FURNACE ||
-               id == BlockID.SMOKER;
+        private boolean isContainer(int id) {
+        return id == 54 || id == 146 || id == 130 || // Chests & EnderChest
+               id == 61 || id == 62 || id == 154 ||  // Furnace & Hopper
+               id == 125 || id == 23 || id == 218 || id == 205 || // Dropper, Dispenser, Shulker
+               id == 458 || id == 451 || id == 453;  // Barrel, Blast Furnace, Smoker
     }
 
     private boolean isInteractable(int id) {
-        return id == BlockID.OAK_DOOR_BLOCK || id == BlockID.SPRUCE_DOOR_BLOCK || id == BlockID.BIRCH_DOOR_BLOCK ||
-               id == BlockID.JUNGLE_DOOR_BLOCK || id == BlockID.ACACIA_DOOR_BLOCK || id == BlockID.DARK_OAK_DOOR_BLOCK ||
-               id == BlockID.TRAPDOOR || id == BlockID.FENCE_GATE || id == BlockID.SPRUCE_FENCE_GATE ||
-               id == BlockID.BIRCH_FENCE_GATE || id == BlockID.JUNGLE_FENCE_GATE || id == BlockID.DARK_OAK_FENCE_GATE ||
-               id == BlockID.ACACIA_FENCE_GATE || id == BlockID.LEVER || id == BlockID.STONE_BUTTON ||
-               id == BlockID.WOODEN_BUTTON || id == BlockID.ANVIL || id == BlockID.CRAFTING_TABLE ||
-               id == BlockID.ENCHANTMENT_TABLE || id == BlockID.BED_BLOCK;
+        return id == 64 || id == 193 || id == 194 || id == 195 || id == 196 || id == 197 || // Doors
+               id == 96 || id == 400 || id == 401 || id == 402 || id == 403 || id == 404 || // Trapdoors
+               id == 107 || id == 183 || id == 184 || id == 185 || id == 186 || id == 187 || // Fence Gates
+               id == 69 || id == 77 || id == 143 || // Lever & Buttons
+               id == 145 || id == 58 || id == 116 || id == 26; // Anvil, Crafting, Enchant, Bed
     }
 
     private static class RegionData {
