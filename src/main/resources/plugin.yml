@@ -1,22 +1,20 @@
 name: KrikRegion
 main: com.krik.region.Main
-version: "1.0.0"
+version: 1.0.0
 api: ["1.0.0"]
 author: KrikCraft
-description: GamePE style Region Protection with English UI & Working Flags
-softdepend: [WorldEdit, FastAsyncWorldEdit, SWorldEdit]
+softdepend: [SWorldEdit, Multipass, WorldEdit]
 
 commands:
   rg:
-    description: Open KrikRegion menu and manage regions
-    usage: "/rg [claim|list|info|delete|hide]"
-    aliases: [region, rgmenu]
-    permission: krikregion.use
+    description: Open GamePE Region Menu
+    usage: /rg
+    aliases: [region]
 
 permissions:
-  krikregion.use:
-    description: Allows players to use /rg menu and claim regions
-    default: true
   krikregion.admin:
-    description: Allows admins to bypass and manage all regions
+    description: Admin access for KrikRegion
+    default: op
+  krikregion.unlimited:
+    description: Unlimited regions permission
     default: op
