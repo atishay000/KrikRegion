@@ -27,7 +27,7 @@ import cn.nukkit.form.response.FormResponseSimple;
 import cn.nukkit.form.window.FormWindowCustom;
 import cn.nukkit.form.window.FormWindowSimple;
 import cn.nukkit.item.Item;
-import cn.nukkit.level.Location;
+import cn.nukkit.level.GlobalBlockPalette;
 import cn.nukkit.level.Position;
 import cn.nukkit.math.Vector3;
 import cn.nukkit.nbt.NBTIO;
@@ -58,7 +58,7 @@ public class Main extends PluginBase implements Listener {
         this.regionsConfig = new Config(new File(this.getDataFolder(), "regions.yml"), Config.YAML);
         this.messages = new Config(new File(this.getDataFolder(), "messages.yml"), Config.YAML);
         this.getServer().getPluginManager().registerEvents(this, this);
-        this.getLogger().info(TextFormat.GREEN + "KrikRegion (3D Border + WorldEdit //wand + English Menu + Flags) enabled!");
+        this.getLogger().info(TextFormat.GREEN + "KrikRegion (3D Border + SWorldEdit //wand + English Menu + Flags) enabled!");
     }
 
     @Override
@@ -125,7 +125,6 @@ public class Main extends PluginBase implements Listener {
 
         if (!p1.getLevel().getFolderName().equals(p2.getLevel().getFolderName())) return;
 
-        // Purani border box hatayein taaki duplicate lines na banein
         hideSelectionBox(player);
 
         int minX = Math.min(p1.getFloorX(), p2.getFloorX());
@@ -144,16 +143,14 @@ public class Main extends PluginBase implements Listener {
         int boxZ = minZ;
         int offsetY = minY - boxY;
 
-        // 1. Fake Structure Block packet bhejein (ID 252)
         UpdateBlockPacket blockPk = new UpdateBlockPacket();
         blockPk.x = boxX;
         blockPk.y = boxY;
         blockPk.z = boxZ;
         blockPk.flags = UpdateBlockPacket.FLAG_NETWORK;
-        blockPk.blockRuntimeId = Block.get(252).getRuntimeId();
+        blockPk.blockRuntimeId = GlobalBlockPalette.getOrCreateRuntimeId(252, 0);
         player.dataPacket(blockPk);
 
-        // 2. Bounding Box NBT data bhejein
         try {
             CompoundTag nbt = new CompoundTag()
                     .putString("id", "StructureBlock")
@@ -208,7 +205,7 @@ public class Main extends PluginBase implements Listener {
         Position p1 = pos1Map.get(player.getName());
         Position p2 = pos2Map.get(player.getName());
         if (p1 == null || p2 == null) {
-            player.sendMessage("§cUse WorldEdit //wand to select Pos1 and Pos2 first!");
+            player.sendMessage("§cUse SWorldEdit //wand to select Pos1 and Pos2 first!");
             return;
         }
         if (!p1.getLevel().getFolderName().equals(p2.getLevel().getFolderName())) {
@@ -233,7 +230,6 @@ public class Main extends PluginBase implements Listener {
         regionsConfig.set(name + ".maxZ", maxZ);
         regionsConfig.set(name + ".members", new ArrayList<String>());
 
-        // Default Flags
         regionsConfig.set(name + ".flags.pvp", false);
         regionsConfig.set(name + ".flags.block-break", false);
         regionsConfig.set(name + ".flags.block-place", false);
@@ -249,7 +245,6 @@ public class Main extends PluginBase implements Listener {
 
         regionsConfig.save();
 
-        // Region create hone ke baad border lines hide karein
         hideSelectionBox(player);
         pos1Map.remove(player.getName());
         pos2Map.remove(player.getName());
@@ -305,7 +300,8 @@ public class Main extends PluginBase implements Listener {
         player.sendMessage("§cRegion §e" + name + " §chas been deleted.");
     }
 
-    public String getRegionAt(Location loc) {
+    public String getRegionAt(Position loc) {
+        if (loc == null || loc.getLevel() == null) return null;
         String world = loc.getLevel().getFolderName();
         double x = loc.getFloorX();
         double y = loc.getFloorY();
@@ -343,15 +339,15 @@ public class Main extends PluginBase implements Listener {
         FormWindowSimple form = new FormWindowSimple("Menu", "");
 
         form.addButton(new ElementButton("Region Management",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_TYPE_PATH, "textures/items/book_writable")));
+                new ElementButtonImageData("path", "textures/items/book_writable")));
         form.addButton(new ElementButton("Create Region",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_TYPE_PATH, "textures/items/campfire")));
+                new ElementButtonImageData("path", "textures/items/campfire")));
         form.addButton(new ElementButton("My Regions",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_TYPE_PATH, "textures/items/book_normal")));
+                new ElementButtonImageData("path", "textures/items/book_normal")));
         form.addButton(new ElementButton("Current Region Info",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_TYPE_PATH, "textures/items/map_empty")));
+                new ElementButtonImageData("path", "textures/items/map_empty")));
         form.addButton(new ElementButton("Guide",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_TYPE_PATH, "textures/items/knowledge_book")));
+                new ElementButtonImageData("path", "textures/items/knowledge_book")));
 
         player.showFormWindow(form, 1001);
     }
@@ -379,13 +375,13 @@ public class Main extends PluginBase implements Listener {
         FormWindowSimple form = new FormWindowSimple("Manage: " + rgName, "Choose an option:");
 
         form.addButton(new ElementButton("Region Flags (PvP, Break, Place...)",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_TYPE_PATH, "textures/items/banner_pattern")));
+                new ElementButtonImageData("path", "textures/items/banner_pattern")));
         form.addButton(new ElementButton("Add Member",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_TYPE_PATH, "textures/items/emerald")));
+                new ElementButtonImageData("path", "textures/items/emerald")));
         form.addButton(new ElementButton("Remove Member",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_TYPE_PATH, "textures/items/redstone_dust")));
+                new ElementButtonImageData("path", "textures/items/redstone_dust")));
         form.addButton(new ElementButton("Delete Region",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_TYPE_PATH, "textures/items/barrier")));
+                new ElementButtonImageData("path", "textures/items/barrier")));
 
         player.showFormWindow(form, 1003);
     }
@@ -412,7 +408,7 @@ public class Main extends PluginBase implements Listener {
 
     public void openCreateMenu(Player player) {
         FormWindowCustom form = new FormWindowCustom("Create Region");
-        form.addElement(new ElementLabel("Select Pos1 & Pos2 with WorldEdit //wand first!"));
+        form.addElement(new ElementLabel("Select Pos1 & Pos2 with SWorldEdit //wand first!"));
         form.addElement(new ElementInput("Region Name", "e.g. myhouse"));
         player.showFormWindow(form, 1005);
     }
@@ -425,7 +421,7 @@ public class Main extends PluginBase implements Listener {
 
     public void openGuideMenu(Player player) {
         String guideText = "§eHow to protect your area:\n\n" +
-                "§f1. Type §b//wand §fto get the WorldEdit Axe.\n" +
+                "§f1. Type §b//wand §fto get the SWorldEdit Axe.\n" +
                 "§f2. Select §aPos1 §f(Left-Click) and §aPos2 §f(Right-Click) — 3D border lines will appear.\n" +
                 "§f3. Open §b/rg §f-> §aCreate Region§f.\n" +
                 "§f4. Use §aRegion Management §fto toggle PvP, Block Break, Block Place, Chest, and other flags.";
@@ -515,7 +511,7 @@ public class Main extends PluginBase implements Listener {
         }
     }
 
-    // ==================== WORLDEDIT //WAND SYNC & WORKING FLAGS ====================
+    // ==================== SWORLDEDIT //WAND SYNC & WORKING FLAGS ====================
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onBlockBreak(BlockBreakEvent event) {
@@ -577,8 +573,8 @@ public class Main extends PluginBase implements Listener {
 
         int id = b.getId();
         boolean isContainer = (id == Block.CHEST || id == Block.TRAPPED_CHEST || id == Block.ENDER_CHEST ||
-                id == Block.FURNACE || id == Block.BURNING_FURNACE || id == Block.BARREL ||
-                id == Block.HOPPER_BLOCK || id == Block.SHULKER_BOX || id == Block.UNDYED_SHULKER_BOX);
+                id == Block.FURNACE || id == Block.BURNING_FURNACE || id == Block.HOPPER_BLOCK ||
+                id == 458 || id == 205 || id == 218);
 
         if (isContainer) {
             if (!regionsConfig.getBoolean(rg + ".flags.chest", false)) {
