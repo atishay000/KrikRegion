@@ -4,7 +4,7 @@ version: "1.0.0"
 api: ["1.0.0"]
 author: KrikCraft
 description: GamePE style Region Protection with English UI & Working Flags
-softdepend: [WorldEdit, FastAsyncWorldEdit, Sworldedit]
+softdepend: [WorldEdit, FastAsyncWorldEdit, SWorldEdit]
 
 commands:
   rg:
