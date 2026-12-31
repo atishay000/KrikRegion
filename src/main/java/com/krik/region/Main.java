@@ -1,12 +1,14 @@
 package com.krik.region;
 
 import cn.nukkit.Player;
+import cn.nukkit.Server;
 import cn.nukkit.block.Block;
 import cn.nukkit.block.BlockID;
 import cn.nukkit.command.Command;
 import cn.nukkit.command.CommandSender;
 import cn.nukkit.entity.Entity;
-import cn.nukkit.entity.EntityLiving;
+import cn.nukkit.entity.mob.EntityMob;
+import cn.nukkit.entity.passive.EntityAnimal;
 import cn.nukkit.event.EventHandler;
 import cn.nukkit.event.EventPriority;
 import cn.nukkit.event.Listener;
@@ -22,10 +24,10 @@ import cn.nukkit.event.inventory.InventoryPickupItemEvent;
 import cn.nukkit.event.player.PlayerDropItemEvent;
 import cn.nukkit.event.player.PlayerFormRespondedEvent;
 import cn.nukkit.event.player.PlayerInteractEvent;
-import cn.nukkit.level.GlobalBlockPalette;
 import cn.nukkit.event.player.PlayerQuitEvent;
 import cn.nukkit.form.element.ElementButton;
 import cn.nukkit.form.element.ElementButtonImageData;
+import cn.nukkit.form.element.ElementDropdown;
 import cn.nukkit.form.element.ElementInput;
 import cn.nukkit.form.element.ElementLabel;
 import cn.nukkit.form.element.ElementToggle;
@@ -36,12 +38,14 @@ import cn.nukkit.form.window.FormWindowSimple;
 import cn.nukkit.item.Item;
 import cn.nukkit.level.Level;
 import cn.nukkit.level.Position;
+import cn.nukkit.math.Vector3;
 import cn.nukkit.nbt.NBTIO;
 import cn.nukkit.nbt.tag.CompoundTag;
 import cn.nukkit.network.protocol.BlockEntityDataPacket;
 import cn.nukkit.network.protocol.UpdateBlockPacket;
 import cn.nukkit.plugin.PluginBase;
 import cn.nukkit.utils.Config;
+import cn.nukkit.utils.TextFormat;
 
 import java.io.File;
 import java.nio.ByteOrder;
@@ -49,39 +53,56 @@ import java.util.*;
 
 public class Main extends PluginBase implements Listener {
 
-    private static final int FORM_MAIN = 88101;
-    private static final int FORM_CREATE = 88102;
-    private static final int FORM_MY_REGIONS = 88103;
-    private static final int FORM_MANAGE_SELECT = 88104;
-    private static final int FORM_MANAGE_MENU = 88105;
-    private static final int FORM_ADD_MEMBER = 88106;
-    private static final int FORM_REMOVE_MEMBER = 88107;
-    private static final int FORM_FLAGS = 88108;
-    private static final int FORM_DELETE_CONFIRM = 88109;
-
-    private static final List<String> ALL_FLAGS = Arrays.asList(
-            "pvp", "block-break", "block-place", "chest", "interact",
-            "explosion", "item-drop", "item-pickup", "mob-spawn",
-            "damage-animals", "fall-damage", "fire"
-    );
-
     private Config regionsConfig;
+    private Config messages;
+
     private final Map<String, RegionData> regions = new LinkedHashMap<>();
     private final Map<UUID, Position> pos1Map = new HashMap<>();
     private final Map<UUID, Position> pos2Map = new HashMap<>();
-    private final Map<UUID, Position> activeVisualBlocks = new HashMap<>();
-    private final Map<UUID, String> selectedRegionMap = new HashMap<>();
-    private final Map<UUID, List<String>> listedRegionsMap = new HashMap<>();
+    private final Map<UUID, Vector3> activeBoxOrigin = new HashMap<>();
     private final Map<UUID, Long> wandCooldown = new HashMap<>();
+    private final Map<UUID, Long> warnCooldown = new HashMap<>();
+
+    // Form IDs
+    private static final int FORM_MAIN = 48100;
+    private static final int FORM_CREATE = 48101;
+    private static final int FORM_MANAGE_LIST = 48102;
+    private static final int FORM_MANAGE_SINGLE = 48103;
+    private static final int FORM_ADD_RESIDENT = 48104;
+    private static final int FORM_ADD_GUEST = 48105;
+    private static final int FORM_REMOVE_MEMBER = 48106;
+    private static final int FORM_FLAGS = 48107;
+    private static final int FORM_TRANSFER = 48108;
+    private static final int FORM_DELETE_CONFIRM = 48109;
+    private static final int FORM_MY_REGIONS = 48110;
+
+    // Session tracking for open forms
+    private final Map<UUID, String> selectedRegion = new HashMap<>();
+    private final Map<UUID, List<String>> formListCache = new HashMap<>();
+
+    private static final String[] FLAG_KEYS = {
+            "pvp", "block-break", "block-place", "chest", "interact",
+            "explosion", "item-drop", "item-pickup", "mob-spawn",
+            "damage-animals", "fall-damage", "fire"
+    };
+
+    private static final String[] FLAG_LABELS = {
+            "PvP Combat", "Block Break", "Block Place", "Open Chests & Containers",
+            "Interact (Doors, Buttons, Levers)", "Explosions (TNT / Creepers)",
+            "Item Drop", "Item Pickup", "Hostile Mob Spawning",
+            "Damage Passive Animals", "Fall Damage", "Fire Spread & Ignite"
+    };
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
-        setupDefaultConfig();
+        saveResource("messages.yml", false);
+        messages = new Config(new File(getDataFolder(), "messages.yml"), Config.YAML);
         regionsConfig = new Config(new File(getDataFolder(), "regions.yml"), Config.YAML);
+
         loadRegions();
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("§aKrikRegion enabled! GamePE Menu, Structure Lines & SWorldEdit //wand active.");
+        getLogger().info(TextFormat.GREEN + "KrikRegion enabled! Loaded " + regions.size() + " regions.");
     }
 
     @Override
@@ -89,24 +110,19 @@ public class Main extends PluginBase implements Listener {
         saveRegions();
     }
 
-    private void setupDefaultConfig() {
-        Config cfg = getConfig();
-        if (!cfg.exists("default-limit")) {
-            cfg.set("default-limit", 2);
-        }
-        if (!cfg.exists("rank-limits")) {
-            Map<String, Integer> limits = new LinkedHashMap<>();
-            limits.put("default", 2);
-            limits.put("vip", 4);
-            limits.put("premium", 6);
-            limits.put("creative", 10);
-            limits.put("deluxe", 15);
-            limits.put("sponsor", 25);
-            limits.put("administer", 999);
-            cfg.set("rank-limits", limits);
-        }
-        cfg.save();
+    private String msg(String key) {
+        String raw = messages.getString(key, key);
+        return TextFormat.colorize('&', raw);
     }
+
+    private void sendBottomWarning(Player player, String key) {
+        long now = System.currentTimeMillis();
+        if (now - warnCooldown.getOrDefault(player.getUniqueId(), 0L) < 700) return;
+        warnCooldown.put(player.getUniqueId(), now);
+        player.sendActionBar(msg(key), 1, 25, 1);
+    }
+
+    // ==================== DATA STORAGE ====================
 
     private void loadRegions() {
         regions.clear();
@@ -120,22 +136,23 @@ public class Main extends PluginBase implements Listener {
             int maxX = regionsConfig.getInt(path + "maxX");
             int maxY = regionsConfig.getInt(path + "maxY");
             int maxZ = regionsConfig.getInt(path + "maxZ");
-            List<String> members = new ArrayList<>(regionsConfig.getStringList(path + "members"));
 
-            Map<String, Boolean> flags = new LinkedHashMap<>();
-            for (String f : ALL_FLAGS) {
-                boolean def = f.equals("mob-spawn") || f.equals("damage-animals") || f.equals("fall-damage") || f.equals("item-drop") || f.equals("item-pickup");
-                flags.put(f, regionsConfig.getBoolean(path + "flags." + f, def));
+            RegionData r = new RegionData(name, owner, world, minX, minY, minZ, maxX, maxY, maxZ);
+            for (String res : regionsConfig.getStringList(path + "residents")) {
+                r.residents.add(res.toLowerCase());
             }
-            regions.put(name.toLowerCase(), new RegionData(name, owner, world, minX, minY, minZ, maxX, maxY, maxZ, members, flags));
+            for (String gst : regionsConfig.getStringList(path + "guests")) {
+                r.guests.add(gst.toLowerCase());
+            }
+            for (String flag : FLAG_KEYS) {
+                r.flags.put(flag, regionsConfig.getBoolean(path + "flags." + flag, getDefaultFlag(flag)));
+            }
+            regions.put(name.toLowerCase(), r);
         }
     }
 
     private void saveRegions() {
         regionsConfig = new Config(new File(getDataFolder(), "regions.yml"), Config.YAML);
-        for (String key : new ArrayList<>(regionsConfig.getKeys(false))) {
-            regionsConfig.remove(key);
-        }
         for (RegionData r : regions.values()) {
             String path = r.name + ".";
             regionsConfig.set(path + "owner", r.owner);
@@ -146,476 +163,122 @@ public class Main extends PluginBase implements Listener {
             regionsConfig.set(path + "maxX", r.maxX);
             regionsConfig.set(path + "maxY", r.maxY);
             regionsConfig.set(path + "maxZ", r.maxZ);
-            regionsConfig.set(path + "members", r.members);
-            for (Map.Entry<String, Boolean> entry : r.flags.entrySet()) {
-                regionsConfig.set(path + "flags." + entry.getKey(), entry.getValue());
+            regionsConfig.set(path + "residents", new ArrayList<>(r.residents));
+            regionsConfig.set(path + "guests", new ArrayList<>(r.guests));
+            for (String flag : FLAG_KEYS) {
+                regionsConfig.set(path + "flags." + flag, r.getFlag(flag));
             }
         }
         regionsConfig.save();
     }
 
-    // ==================== COMMANDS (/rg) ====================
+    private boolean getDefaultFlag(String flag) {
+        return getConfig().getBoolean("default-flags." + flag,
+                flag.equals("item-drop") || flag.equals("item-pickup") || flag.equals("mob-spawn") || flag.equals("fall-damage"));
+    }
 
-    @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!command.getName().equalsIgnoreCase("rg") && !command.getName().equalsIgnoreCase("region")) {
-            return false;
+    private int getMaxRegions(Player player) {
+        if (player.isOp() || player.hasPermission("krikregion.unlimited") || player.hasPermission("krikregion.admin")) {
+            return -1;
         }
+        int max = getConfig().getInt("default-region-limit", 2);
+        if (getConfig().isSection("rank-limits")) {
+            for (String rank : getConfig().getSection("rank-limits").getKeys(false)) {
+                if (player.hasPermission("krikregion.limit." + rank.toLowerCase())) {
+                    int val = getConfig().getInt("rank-limits." + rank);
+                    if (val == -1) return -1;
+                    if (val > max) max = val;
+                }
+            }
+        }
+        return max;
+    }
 
-        if (args.length == 0) {
-            if (!(sender instanceof Player)) {
-                sender.sendMessage("§cOnly players can open the /rg menu.");
+    private int getPlayerRegionCount(String playerName) {
+        int count = 0;
+        for (RegionData r : regions.values()) {
+            if (r.owner.equalsIgnoreCase(playerName)) count++;
+        }
+        return count;
+    }
+
+    private RegionData getRegionAt(Position pos) {
+        if (pos == null || pos.getLevel() == null) return null;
+        String w = pos.getLevel().getFolderName();
+        int x = pos.getFloorX();
+        int y = pos.getFloorY();
+        int z = pos.getFloorZ();
+        for (RegionData r : regions.values()) {
+            if (r.world.equalsIgnoreCase(w)
+                    && x >= r.minX && x <= r.maxX
+                    && y >= r.minY && y <= r.maxY
+                    && z >= r.minZ && z <= r.maxZ) {
+                return r;
+            }
+        }
+        return null;
+    }
+
+    private boolean overlapsExisting(String world, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        for (RegionData r : regions.values()) {
+            if (!r.world.equalsIgnoreCase(world)) continue;
+            if (minX <= r.maxX && maxX >= r.minX
+                    && minY <= r.maxY && maxY >= r.minY
+                    && minZ <= r.maxZ && maxZ >= r.minZ) {
                 return true;
             }
-            openMainMenu((Player) sender);
-            return true;
         }
-
-        String sub = args[0].toLowerCase();
-
-        if (sub.equals("reload")) {
-            if (!sender.hasPermission("krikregion.admin") && !sender.isOp()) {
-                sender.sendMessage("§7» §cYou don't have permission.");
-                return true;
-            }
-            reloadConfig();
-            loadRegions();
-            sender.sendMessage("§7» §aKrikRegion config and regions reloaded!");
-            return true;
-        }
-
-        if (sub.equals("setlimit")) {
-            if (!sender.hasPermission("krikregion.admin") && !sender.isOp()) {
-                sender.sendMessage("§7» §cYou don't have permission.");
-                return true;
-            }
-            if (args.length < 3) {
-                sender.sendMessage("§7» §cUsage: /rg setlimit <rank> <amount>");
-                return true;
-            }
-            try {
-                int limit = Integer.parseInt(args[2]);
-                getConfig().set("rank-limits." + args[1].toLowerCase(), limit);
-                getConfig().save();
-                sender.sendMessage("§7» §aRegion limit for rank §e" + args[1] + " §aset to §b" + limit);
-            } catch (NumberFormatException e) {
-                sender.sendMessage("§7» §cPlease enter a valid number.");
-            }
-            return true;
-        }
-
-        if (!(sender instanceof Player)) {
-            sender.sendMessage("§cThis command is for players only.");
-            return true;
-        }
-
-        Player player = (Player) sender;
-
-        switch (sub) {
-            case "pos1":
-                setPos1(player, player.getPosition());
-                break;
-
-            case "pos2":
-                setPos2(player, player.getPosition());
-                break;
-
-            case "claim":
-            case "create":
-                if (args.length < 2) {
-                    openCreateForm(player);
-                    return true;
-                }
-                createRegion(player, args[1]);
-                break;
-
-            case "delete":
-            case "remove":
-                if (args.length < 2) {
-                    player.sendMessage("§7» §cUsage: /rg delete <name>");
-                    return true;
-                }
-                deleteRegion(player, args[1]);
-                break;
-
-            case "info":
-                showCurrentRegionInfo(player);
-                break;
-
-            case "addmember":
-                if (args.length < 3) {
-                    player.sendMessage("§7» §cUsage: /rg addmember <region> <player>");
-                    return true;
-                }
-                modifyMember(player, args[1], args[2], true);
-                break;
-
-            case "removemember":
-                if (args.length < 3) {
-                    player.sendMessage("§7» §cUsage: /rg removemember <region> <player>");
-                    return true;
-                }
-                modifyMember(player, args[1], args[2], false);
-                break;
-
-            case "flag":
-                if (args.length < 4) {
-                    player.sendMessage("§7» §cUsage: /rg flag <region> <flag> <true|false>");
-                    return true;
-                }
-                setFlagCommand(player, args[1], args[2].toLowerCase(), Boolean.parseBoolean(args[3]));
-                break;
-
-            default:
-                openMainMenu(player);
-                break;
-        }
-        return true;
+        return false;
     }
 
-    // ==================== SELECTION & STRUCTURE LINES ====================
+    // ==================== 3D WHITE WIREFRAME SELECTION BOX ====================
 
-    private void setPos1(Player player, Position pos) {
-        Position p1 = new Position(pos.getFloorX(), pos.getFloorY(), pos.getFloorZ(), pos.getLevel());
-        pos1Map.put(player.getUniqueId(), p1);
-        player.sendMessage("§7» §fPosition 1 set to §a" + p1.getFloorX() + " " + p1.getFloorY() + " " + p1.getFloorZ());
-
-        Position p2 = pos2Map.get(player.getUniqueId());
-        if (p2 != null && p2.getLevel() == p1.getLevel()) {
-            showSelectionOutline(player, p1, p2, false);
-        }
+    private void setPos1(Player player, Block block) {
+        if (block == null) return;
+        Position pos = block.getLocation();
+        pos1Map.put(player.getUniqueId(), pos);
+        int total = calculateTotalBlocks(player.getUniqueId());
+        String text = msg("pos1-set")
+                .replace("{x}", String.valueOf(pos.getFloorX()))
+                .replace("{y}", String.valueOf(pos.getFloorY()))
+                .replace("{z}", String.valueOf(pos.getFloorZ()))
+                .replace("{blocks}", String.valueOf(total));
+        player.sendMessage(text);
+        updateSelectionBox(player);
     }
 
-    private void setPos2(Player player, Position pos) {
-        Position p2 = new Position(pos.getFloorX(), pos.getFloorY(), pos.getFloorZ(), pos.getLevel());
-        pos2Map.put(player.getUniqueId(), p2);
-
-        Position p1 = pos1Map.get(player.getUniqueId());
-        if (p1 != null && p1.getLevel() == p2.getLevel()) {
-            showSelectionOutline(player, p1, p2, true);
-        } else {
-            player.sendMessage("§7» §fPosition 2 set to §a" + p2.getFloorX() + " " + p2.getFloorY() + " " + p2.getFloorZ());
-        }
+    private void setPos2(Player player, Block block) {
+        if (block == null) return;
+        Position pos = block.getLocation();
+        pos2Map.put(player.getUniqueId(), pos);
+        int total = calculateTotalBlocks(player.getUniqueId());
+        String text = msg("pos2-set")
+                .replace("{x}", String.valueOf(pos.getFloorX()))
+                .replace("{y}", String.valueOf(pos.getFloorY()))
+                .replace("{z}", String.valueOf(pos.getFloorZ()))
+                .replace("{blocks}", String.valueOf(total));
+        player.sendMessage(text);
+        updateSelectionBox(player);
     }
 
-    public void showSelectionOutline(Player player, Position pos1, Position pos2, boolean announcePos2) {
-        clearSelectionOutline(player);
-
-        int minX = Math.min(pos1.getFloorX(), pos2.getFloorX());
-        int minY = Math.min(pos1.getFloorY(), pos2.getFloorY());
-        int minZ = Math.min(pos1.getFloorZ(), pos2.getFloorZ());
-
-        int maxX = Math.max(pos1.getFloorX(), pos2.getFloorX());
-        int maxY = Math.max(pos1.getFloorY(), pos2.getFloorY());
-        int maxZ = Math.max(pos1.getFloorZ(), pos2.getFloorZ());
-
-        int sizeX = (maxX - minX) + 1;
-        int sizeY = (maxY - minY) + 1;
-        int sizeZ = (maxZ - minZ) + 1;
-        long totalBlocks = (long) sizeX * sizeY * sizeZ;
-
-        // Fake Structure Block (ID 252) at Pos2
-        UpdateBlockPacket blockPk = new UpdateBlockPacket();
-        blockPk.x = pos2.getFloorX();
-        blockPk.y = pos2.getFloorY();
-        blockPk.z = pos2.getFloorZ();
-        blockPk.blockRuntimeId = GlobalBlockPalette.getOrCreateRuntimeId(252, 0);
-        blockPk.flags = UpdateBlockPacket.FLAG_NETWORK;
-        player.dataPacket(blockPk);
-
-        // White Bounding Box Wireframe NBT
-        try {
-            CompoundTag nbt = new CompoundTag()
-                    .putString("id", "StructureBlock")
-                    .putInt("x", pos2.getFloorX())
-                    .putInt("y", pos2.getFloorY())
-                    .putInt("z", pos2.getFloorZ())
-                    .putBoolean("isMovable", false)
-                    .putString("structureName", "krik_rg")
-                    .putInt("xStructureOffset", minX - pos2.getFloorX())
-                    .putInt("yStructureOffset", minY - pos2.getFloorY())
-                    .putInt("zStructureOffset", minZ - pos2.getFloorZ())
-                    .putInt("xStructureSize", Math.min(sizeX, 64))
-                    .putInt("yStructureSize", Math.min(sizeY, 64))
-                    .putInt("zStructureSize", Math.min(sizeZ, 64))
-                    .putInt("data", 1)
-                    .putBoolean("showBoundingBox", true);
-
-            BlockEntityDataPacket nbtPk = new BlockEntityDataPacket();
-            nbtPk.x = pos2.getFloorX();
-            nbtPk.y = pos2.getFloorY();
-            nbtPk.z = pos2.getFloorZ();
-            nbtPk.namedTag = NBTIO.write(nbt, ByteOrder.LITTLE_ENDIAN, true);
-            player.dataPacket(nbtPk);
-        } catch (Exception ignored) {}
-
-        activeVisualBlocks.put(player.getUniqueId(), pos2.clone());
-
-        if (announcePos2) {
-            player.sendMessage("§7» §fPosition 2 set to §a" + pos2.getFloorX() + " " + pos2.getFloorY() + " " + pos2.getFloorZ() + " §7(§b" + totalBlocks + " blocks total§7)");
-        }
+    private int calculateTotalBlocks(UUID uuid) {
+        Position p1 = pos1Map.get(uuid);
+        Position p2 = pos2Map.get(uuid);
+        if (p1 == null || p2 == null || p1.getLevel() != p2.getLevel()) return 1;
+        int dx = Math.abs(p1.getFloorX() - p2.getFloorX()) + 1;
+        int dy = Math.abs(p1.getFloorY() - p2.getFloorY()) + 1;
+        int dz = Math.abs(p1.getFloorZ() - p2.getFloorZ()) + 1;
+        return dx * dy * dz;
     }
 
-    public void clearSelectionOutline(Player player) {
-        Position old = activeVisualBlocks.remove(player.getUniqueId());
-        if (old != null && old.getLevel() != null) {
-            UpdateBlockPacket resetPk = new UpdateBlockPacket();
-            resetPk.x = old.getFloorX();
-            resetPk.y = old.getFloorY();
-            resetPk.z = old.getFloorZ();
-            resetPk.blockRuntimeId = GlobalBlockPalette.getOrCreateRuntimeId(old.getLevel().getFullBlock(old.getFloorX(), old.getFloorY(), old.getFloorZ()));
-            resetPk.flags = UpdateBlockPacket.FLAG_NETWORK;
-            player.dataPacket(resetPk);
-        }
-    }
+    private void updateSelectionBox(Player player) {
+        UUID uuid = player.getUniqueId();
+        Position p1 = pos1Map.get(uuid);
+        Position p2 = pos2Map.get(uuid);
+        if (p1 == null) return;
+        if (p2 == null || p2.getLevel() != p1.getLevel()) p2 = p1;
 
-    // ==================== GAMEPE 5-BUTTON FORM UI ====================
-
-    public void openMainMenu(Player player) {
-        FormWindowSimple form = new FormWindowSimple("ᴍᴇɴᴜ", "");
-
-        form.addButton(new ElementButton("ᴍᴀɴᴀɢᴇ ʀᴇɢɪᴏɴs",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/book_writable.png")));
-
-        form.addButton(new ElementButton("ᴄʀᴇᴀᴛᴇ ʀᴇɢɪᴏɴ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/campfire.png")));
-
-        form.addButton(new ElementButton("ᴍʏ ʀᴇɢɪᴏɴs",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/book_normal.png")));
-
-        form.addButton(new ElementButton("ᴄᴜʀʀᴇɴᴛ ʀᴇɢɪᴏɴ ɪɴғᴏ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/map_empty.png")));
-
-        form.addButton(new ElementButton("ɢᴜɪᴅᴇ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/book_portfolio.png")));
-
-        player.showFormWindow(form, FORM_MAIN);
-    }
-
-    private void openCreateForm(Player player) {
-        FormWindowCustom form = new FormWindowCustom("ᴄʀᴇᴀᴛᴇ ʀᴇɢɪᴏɴ");
-        form.addElement(new ElementLabel("§7Select Pos1 & Pos2 using §e//wand §7(Wooden Axe) or §e/rg pos1 & /rg pos2§7."));
-        form.addElement(new ElementInput("§fʀᴇɢɪᴏɴ ɴᴀᴍᴇ:", "myhome"));
-        player.showFormWindow(form, FORM_CREATE);
-    }
-
-    private void openMyRegionsForm(Player player) {
-        List<RegionData> owned = getOwnedRegions(player);
-        StringBuilder sb = new StringBuilder();
-        if (owned.isEmpty()) {
-            sb.append("§cYou don't own any regions yet.");
-        } else {
-            sb.append("§7Your Regions (§a").append(owned.size()).append("§7/§e").append(getMaxLimitDisplay(player)).append("§7):\n\n");
-            for (RegionData r : owned) {
-                sb.append("§7» §e").append(r.name).append(" §8[§f").append(r.world).append("§8]\n")
-                  .append("  §7Coords: §a").append(r.minX).append(", ").append(r.minY).append(", ").append(r.minZ)
-                  .append(" §7to §a").append(r.maxX).append(", ").append(r.maxY).append(", ").append(r.maxZ).append("\n\n");
-            }
-        }
-        FormWindowSimple form = new FormWindowSimple("ᴍʏ ʀᴇɢɪᴏɴs", sb.toString());
-        form.addButton(new ElementButton("§cʙᴀᴄᴋ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/blocks/barrier.png")));
-        player.showFormWindow(form, FORM_MY_REGIONS);
-    }
-
-    private void openManageSelectForm(Player player) {
-        List<RegionData> owned = getOwnedRegions(player);
-        if (owned.isEmpty()) {
-            player.sendMessage("§7» §cYou don't have any regions to manage.");
-            return;
-        }
-        List<String> names = new ArrayList<>();
-        FormWindowSimple form = new FormWindowSimple("ᴍᴀɴᴀɢᴇ ʀᴇɢɪᴏɴs", "§7Select a region to manage:");
-        for (RegionData r : owned) {
-            names.add(r.name.toLowerCase());
-            form.addButton(new ElementButton("§f" + r.name + "\n§8ᴄʟɪᴄᴋ ᴛᴏ ᴍᴀɴᴀɢᴇ",
-                    new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/book_writable.png")));
-        }
-        listedRegionsMap.put(player.getUniqueId(), names);
-        player.showFormWindow(form, FORM_MANAGE_SELECT);
-    }
-
-    private void openRegionManageMenu(Player player, RegionData r) {
-        selectedRegionMap.put(player.getUniqueId(), r.name.toLowerCase());
-        String info = "§7ʀᴇɢɪᴏɴ: §e" + r.name + "\n§7ᴏᴡɴᴇʀ: §f" + r.owner + "\n§7ᴍᴇᴍʙᴇʀs: §a" + (r.members.isEmpty() ? "None" : String.join(", ", r.members));
-        FormWindowSimple form = new FormWindowSimple("ᴍᴀɴᴀɢᴇ: " + r.name, info);
-
-        form.addButton(new ElementButton("ᴀᴅᴅ ᴍᴇᴍʙᴇʀ\n§8ᴄʟɪᴄᴋ ᴛᴏ ᴀᴅᴅ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/emerald.png")));
-
-        form.addButton(new ElementButton("ʀᴇᴍᴏᴠᴇ ᴍᴇᴍʙᴇʀ\n§8ᴄʟɪᴄᴋ ᴛᴏ ʀᴇᴍᴏᴠᴇ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/redstone_dust.png")));
-
-        form.addButton(new ElementButton("ʀᴇɢɪᴏɴ ғʟᴀɢs\n§8ᴄʟɪᴄᴋ ᴛᴏ ᴇᴅɪᴛ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/comparator.png")));
-
-        form.addButton(new ElementButton("§cᴅᴇʟᴇᴛᴇ ʀᴇɢɪᴏɴ\n§8ᴄʟɪᴄᴋ ᴛᴏ ᴅᴇʟᴇᴛᴇ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/blocks/barrier.png")));
-
-        player.showFormWindow(form, FORM_MANAGE_MENU);
-    }
-
-    private void openAddMemberForm(Player player, RegionData r) {
-        FormWindowCustom form = new FormWindowCustom("ᴀᴅᴅ ᴍᴇᴍʙᴇʀ");
-        form.addElement(new ElementInput("§fᴘʟᴀʏᴇʀ ɴᴀᴍᴇ:", "Steve"));
-        player.showFormWindow(form, FORM_ADD_MEMBER);
-    }
-
-    private void openRemoveMemberForm(Player player, RegionData r) {
-        FormWindowCustom form = new FormWindowCustom("ʀᴇᴍᴏᴠᴇ ᴍᴇᴍʙᴇʀ");
-        form.addElement(new ElementLabel("§7Current members: §e" + (r.members.isEmpty() ? "None" : String.join(", ", r.members))));
-        form.addElement(new ElementInput("§fᴘʟᴀʏᴇʀ ɴᴀᴍᴇ:", "Steve"));
-        player.showFormWindow(form, FORM_REMOVE_MEMBER);
-    }
-
-    private void openFlagsForm(Player player, RegionData r) {
-        FormWindowCustom form = new FormWindowCustom("ғʟᴀɢs: " + r.name);
-        for (String flag : ALL_FLAGS) {
-            form.addElement(new ElementToggle("§f" + flag, r.flags.getOrDefault(flag, false)));
-        }
-        player.showFormWindow(form, FORM_FLAGS);
-    }
-
-    private void openDeleteConfirmForm(Player player, RegionData r) {
-        FormWindowSimple form = new FormWindowSimple("ᴅᴇʟᴇᴛᴇ ʀᴇɢɪᴏɴ", "§cAre you sure you want to delete region §e" + r.name + "§c?");
-        form.addButton(new ElementButton("§cᴄᴏɴғɪʀᴍ ᴅᴇʟᴇᴛᴇ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/blocks/barrier.png")));
-        form.addButton(new ElementButton("§aᴄᴀɴᴄᴇʟ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/arrow.png")));
-        player.showFormWindow(form, FORM_DELETE_CONFIRM);
-    }
-
-    private void showCurrentRegionInfo(Player player) {
-        RegionData r = getRegionAt(player.getPosition());
-        String content;
-        if (r == null) {
-            content = "§cYou are not standing inside any protected region.";
-        } else {
-            content = "§7ʀᴇɢɪᴏɴ ɴᴀᴍᴇ: §e" + r.name + "\n" +
-                      "§7ᴏᴡɴᴇʀ: §a" + r.owner + "\n" +
-                      "§7ᴍᴇᴍʙᴇʀs: §f" + (r.members.isEmpty() ? "None" : String.join(", ", r.members)) + "\n" +
-                      "§7ʙᴏᴜɴᴅs: §b" + r.minX + ", " + r.minY + ", " + r.minZ + " §7-> §b" + r.maxX + ", " + r.maxY + ", " + r.maxZ + "\n" +
-                      "§7ᴘᴠᴘ: " + (r.getFlag("pvp") ? "§aON" : "§cOFF") + " §8| §7ʙᴜɪʟᴅ: " + (r.getFlag("block-place") ? "§aON" : "§cOFF");
-        }
-        FormWindowSimple form = new FormWindowSimple("ᴄᴜʀʀᴇɴᴛ ʀᴇɢɪᴏɴ ɪɴғᴏ", content);
-        form.addButton(new ElementButton("§cʙᴀᴄᴋ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/blocks/barrier.png")));
-        player.showFormWindow(form, FORM_MY_REGIONS);
-    }
-
-    private void openGuideForm(Player player) {
-        String guide = "§e1. §fUse §a//wand §f(Wooden Axe) or §a/rg pos1 & /rg pos2 §fto select two corners.\n\n" +
-                       "§e2. §fA white outline box will show your selected region area.\n\n" +
-                       "§e3. §fOpen §a/rg §fand click §eCreate Region §fto protect your land.\n\n" +
-                       "§e4. §fUse §eManage Regions §fto add friends or toggle PvP, Chest & Building flags.";
-        FormWindowSimple form = new FormWindowSimple("ɢᴜɪᴅᴇ", guide);
-        form.addButton(new ElementButton("§cʙᴀᴄᴋ",
-                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/blocks/barrier.png")));
-        player.showFormWindow(form, FORM_MY_REGIONS);
-    }
-
-    @EventHandler
-    public void onFormResponse(PlayerFormRespondedEvent event) {
-        Player player = event.getPlayer();
-        int id = event.getFormID();
-        if (event.wasClosed() || event.getResponse() == null) return;
-
-        if (id == FORM_MAIN && event.getResponse() instanceof FormResponseSimple) {
-            int btn = ((FormResponseSimple) event.getResponse()).getClickedButtonId();
-            switch (btn) {
-                case 0: openManageSelectForm(player); break;
-                case 1: openCreateForm(player); break;
-                case 2: openMyRegionsForm(player); break;
-                case 3: showCurrentRegionInfo(player); break;
-                case 4: openGuideForm(player); break;
-            }
-        } else if (id == FORM_MY_REGIONS) {
-            openMainMenu(player);
-        } else if (id == FORM_CREATE && event.getResponse() instanceof FormResponseCustom) {
-            String name = ((FormResponseCustom) event.getResponse()).getInputResponse(1);
-            createRegion(player, name);
-        } else if (id == FORM_MANAGE_SELECT && event.getResponse() instanceof FormResponseSimple) {
-            int btn = ((FormResponseSimple) event.getResponse()).getClickedButtonId();
-            List<String> list = listedRegionsMap.get(player.getUniqueId());
-            if (list != null && btn >= 0 && btn < list.size()) {
-                RegionData r = regions.get(list.get(btn));
-                if (r != null) openRegionManageMenu(player, r);
-            }
-        } else if (id == FORM_MANAGE_MENU && event.getResponse() instanceof FormResponseSimple) {
-            String regKey = selectedRegionMap.get(player.getUniqueId());
-            RegionData r = regKey != null ? regions.get(regKey) : null;
-            if (r == null) return;
-            int btn = ((FormResponseSimple) event.getResponse()).getClickedButtonId();
-            switch (btn) {
-                case 0: openAddMemberForm(player, r); break;
-                case 1: openRemoveMemberForm(player, r); break;
-                case 2: openFlagsForm(player, r); break;
-                case 3: openDeleteConfirmForm(player, r); break;
-            }
-        } else if (id == FORM_ADD_MEMBER && event.getResponse() instanceof FormResponseCustom) {
-            String regKey = selectedRegionMap.get(player.getUniqueId());
-            String target = ((FormResponseCustom) event.getResponse()).getInputResponse(0);
-            if (regKey != null && target != null && !target.trim().isEmpty()) {
-                modifyMember(player, regKey, target.trim(), true);
-            }
-        } else if (id == FORM_REMOVE_MEMBER && event.getResponse() instanceof FormResponseCustom) {
-            String regKey = selectedRegionMap.get(player.getUniqueId());
-            String target = ((FormResponseCustom) event.getResponse()).getInputResponse(1);
-            if (regKey != null && target != null && !target.trim().isEmpty()) {
-                modifyMember(player, regKey, target.trim(), false);
-            }
-        } else if (id == FORM_FLAGS && event.getResponse() instanceof FormResponseCustom) {
-            String regKey = selectedRegionMap.get(player.getUniqueId());
-            RegionData r = regKey != null ? regions.get(regKey) : null;
-            if (r != null) {
-                FormResponseCustom resp = (FormResponseCustom) event.getResponse();
-                for (int i = 0; i < ALL_FLAGS.size(); i++) {
-                    r.flags.put(ALL_FLAGS.get(i), resp.getToggleResponse(i));
-                }
-                saveRegions();
-                player.sendMessage("§7» §aUpdated flags for region §e" + r.name + "§a!");
-            }
-        } else if (id == FORM_DELETE_CONFIRM && event.getResponse() instanceof FormResponseSimple) {
-            String regKey = selectedRegionMap.get(player.getUniqueId());
-            int btn = ((FormResponseSimple) event.getResponse()).getClickedButtonId();
-            if (btn == 0 && regKey != null) {
-                deleteRegion(player, regKey);
-            } else if (regKey != null && regions.containsKey(regKey)) {
-                openRegionManageMenu(player, regions.get(regKey));
-            }
-        }
-    }
-
-    // ==================== REGION LOGIC & LIMITS ====================
-
-    private void createRegion(Player player, String rawName) {
-        if (rawName == null || rawName.trim().isEmpty()) {
-            player.sendMessage("§7» §cPlease enter a valid region name.");
-            return;
-        }
-        String name = rawName.trim().replaceAll("[^a-zA-Z0-9_]", "");
-        if (name.isEmpty()) {
-            player.sendMessage("§7» §cRegion name can only contain letters and numbers.");
-            return;
-        }
-        if (regions.containsKey(name.toLowerCase())) {
-            player.sendMessage("§7» §cA region with this name already exists.");
-            return;
-        }
-
-        Position p1 = pos1Map.get(player.getUniqueId());
-        Position p2 = pos2Map.get(player.getUniqueId());
-        if (p1 == null || p2 == null || p1.getLevel() != p2.getLevel()) {
-            player.sendMessage("§7» §cSelect Pos1 and Pos2 in the same world first using //wand or /rg pos1 & /rg pos2.");
-            return;
-        }
-
-        int maxLimit = getPlayerRegionLimit(player);
-        int currentCount = getOwnedRegions(player).size();
-        if (maxLimit != -1 && currentCount >= maxLimit) {
-            player.sendMessage("§7» §cYou reached your maximum region limit (§e" + maxLimit + "§c)!");
-            return;
-        }
+        clearSelectionBox(player);
 
         int minX = Math.min(p1.getFloorX(), p2.getFloorX());
         int minY = Math.min(p1.getFloorY(), p2.getFloorY());
@@ -624,306 +287,742 @@ public class Main extends PluginBase implements Listener {
         int maxY = Math.max(p1.getFloorY(), p2.getFloorY());
         int maxZ = Math.max(p1.getFloorZ(), p2.getFloorZ());
 
-        for (RegionData other : regions.values()) {
-            if (!other.world.equalsIgnoreCase(p1.getLevel().getFolderName())) continue;
-            if (minX <= other.maxX && maxX >= other.minX &&
-                minY <= other.maxY && maxY >= other.minY &&
-                minZ <= other.maxZ && maxZ >= other.minZ) {
-                player.sendMessage("§7» §cThis selection overlaps with existing region §e" + other.name + "§c!");
-                return;
+        int sizeX = (maxX - minX) + 1;
+        int sizeY = (maxY - minY) + 1;
+        int sizeZ = (maxZ - minZ) + 1;
+
+        // Place hidden Structure Block underground at minX, minZ so only 3D wireframe shows
+        int sbX = minX;
+        int sbY = Math.max(1, minY - 2);
+        int sbZ = minZ;
+
+        UpdateBlockPacket ubp = new UpdateBlockPacket();
+        ubp.x = sbX;
+        ubp.y = sbY;
+        ubp.z = sbZ;
+        ubp.flags = UpdateBlockPacket.FLAG_NETWORK;
+        ubp.blockRuntimeId = Block.get(BlockID.STRUCTURE_BLOCK).getRuntimeId();
+        player.dataPacket(ubp);
+
+        try {
+            CompoundTag tag = new CompoundTag()
+                    .putString("id", "StructureBlock")
+                    .putInt("x", sbX)
+                    .putInt("y", sbY)
+                    .putInt("z", sbZ)
+                    .putByte("isMovable", 1)
+                    .putByte("showBoundingBox", 1)
+                    .putByte("showboundingbox", 1)
+                    .putInt("xStructureOffset", minX - sbX)
+                    .putInt("yStructureOffset", minY - sbY)
+                    .putInt("zStructureOffset", minZ - sbZ)
+                    .putInt("xStructureSize", sizeX)
+                    .putInt("yStructureSize", sizeY)
+                    .putInt("zStructureSize", sizeZ)
+                    .putInt("data", 5);
+
+            BlockEntityDataPacket bedp = new BlockEntityDataPacket();
+            bedp.x = sbX;
+            bedp.y = sbY;
+            bedp.z = sbZ;
+            bedp.namedTag = NBTIO.write(tag, ByteOrder.LITTLE_ENDIAN, true);
+            player.dataPacket(bedp);
+
+            activeBoxOrigin.put(uuid, new Vector3(sbX, sbY, sbZ));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void clearSelectionBox(Player player) {
+        Vector3 old = activeBoxOrigin.remove(player.getUniqueId());
+        if (old != null && player.getLevel() != null) {
+            player.getLevel().sendBlocks(new Player[]{player}, new Vector3[]{old});
+        }
+    }
+
+    // ==================== COMMANDS ====================
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!command.getName().equalsIgnoreCase("rg")) return false;
+
+        if (args.length > 0 && args[0].equalsIgnoreCase("reload")) {
+            if (!sender.hasPermission("krikregion.admin") && !sender.isOp()) {
+                sender.sendMessage(msg("no-permission"));
+                return true;
+            }
+            reloadConfig();
+            messages = new Config(new File(getDataFolder(), "messages.yml"), Config.YAML);
+            loadRegions();
+            sender.sendMessage(msg("reloaded"));
+            return true;
+        }
+
+        if (!(sender instanceof Player)) {
+            sender.sendMessage(TextFormat.RED + "This command can only be used in-game.");
+            return true;
+        }
+
+        Player player = (Player) sender;
+
+        if (args.length > 0) {
+            String sub = args[0].toLowerCase();
+            if (sub.equals("pos1")) {
+                setPos1(player, player.getLevel().getBlock(player.floor()));
+                return true;
+            }
+            if (sub.equals("pos2")) {
+                setPos2(player, player.getLevel().getBlock(player.floor()));
+                return true;
+            }
+            if (sub.equals("clear")) {
+                pos1Map.remove(player.getUniqueId());
+                pos2Map.remove(player.getUniqueId());
+                clearSelectionBox(player);
+                player.sendMessage(msg("selection-cleared"));
+                return true;
+            }
+            if (sub.equals("info")) {
+                openCurrentRegionInfo(player);
+                return true;
             }
         }
 
-        Map<String, Boolean> flags = new LinkedHashMap<>();
-        for (String f : ALL_FLAGS) {
-            boolean def = f.equals("mob-spawn") || f.equals("damage-animals") || f.equals("fall-damage") || f.equals("item-drop") || f.equals("item-pickup");
-            flags.put(f, def);
-        }
-
-        RegionData region = new RegionData(name, player.getName(), p1.getLevel().getFolderName(), minX, minY, minZ, maxX, maxY, maxZ, new ArrayList<>(), flags);
-        regions.put(name.toLowerCase(), region);
-        saveRegions();
-        clearSelectionOutline(player);
-        player.sendMessage("§7» §aRegion §e" + name + " §acreated successfully!");
+        openMainMenu(player);
+        return true;
     }
 
-    private void deleteRegion(Player player, String name) {
-        RegionData r = regions.get(name.toLowerCase());
-        if (r == null) {
-            player.sendMessage("§7» §cRegion not found.");
+    // ==================== GAMEPE STYLE FORMS ====================
+
+    private void openMainMenu(Player player) {
+        FormWindowSimple form = new FormWindowSimple(msg("menu-title"), "");
+        form.addButton(new ElementButton(msg("btn-region-management"),
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/book_writable.png")));
+        form.addButton(new ElementButton(msg("btn-create-region"),
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/campfire.png")));
+        form.addButton(new ElementButton(msg("btn-my-regions"),
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/book_normal.png")));
+        form.addButton(new ElementButton(msg("btn-current-info"),
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/empty_map.png")));
+        form.addButton(new ElementButton(msg("btn-guide"),
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/knowledge_book.png")));
+        player.showFormWindow(form, FORM_MAIN);
+    }
+
+    private void openCreateRegionForm(Player player) {
+        UUID uuid = player.getUniqueId();
+        Position p1 = pos1Map.get(uuid);
+        Position p2 = pos2Map.get(uuid);
+        if (p1 == null || p2 == null || p1.getLevel() != p2.getLevel()) {
+            player.sendMessage(msg("select-positions-first"));
             return;
         }
-        if (!canManage(player, r)) {
-            player.sendMessage("§7» §cYou are not the owner of this region.");
+
+        int max = getMaxRegions(player);
+        int current = getPlayerRegionCount(player.getName());
+        if (max != -1 && current >= max) {
+            player.sendMessage(msg("region-limit-reached").replace("{limit}", String.valueOf(max)));
             return;
         }
-        regions.remove(name.toLowerCase());
-        saveRegions();
-        player.sendMessage("§7» §aRegion §e" + r.name + " §adeleted.");
+
+        int total = calculateTotalBlocks(uuid);
+        FormWindowCustom form = new FormWindowCustom(msg("btn-create-region"));
+        form.addElement(new ElementLabel("§7Selected Area: §e" + total + " blocks\n§7Regions Used: §a" + current + (max == -1 ? " / Unlimited" : " / " + max)));
+        form.addElement(new ElementInput("Region Name", "e.g. mybase"));
+        player.showFormWindow(form, FORM_CREATE);
     }
 
-    private void modifyMember(Player player, String regName, String target, boolean add) {
-        RegionData r = regions.get(regName.toLowerCase());
-        if (r == null || !canManage(player, r)) {
-            player.sendMessage("§7» §cRegion not found or no permission.");
-            return;
-        }
-        if (add) {
-            if (!r.members.contains(target)) {
-                r.members.add(target);
-                saveRegions();
-            }
-            player.sendMessage("§7» §aAdded §e" + target + " §ato region §e" + r.name + "§a.");
-        } else {
-            r.members.removeIf(m -> m.equalsIgnoreCase(target));
-            saveRegions();
-            player.sendMessage("§7» §cRemoved §e" + target + " §cfrom region §e" + r.name + "§c.");
-        }
-    }
-
-    private void setFlagCommand(Player player, String regName, String flag, boolean value) {
-        RegionData r = regions.get(regName.toLowerCase());
-        if (r == null || !canManage(player, r)) {
-            player.sendMessage("§7» §cRegion not found or no permission.");
-            return;
-        }
-        if (!ALL_FLAGS.contains(flag)) {
-            player.sendMessage("§7» §cUnknown flag. Available: §e" + String.join(", ", ALL_FLAGS));
-            return;
-        }
-        r.flags.put(flag, value);
-        saveRegions();
-        player.sendMessage("§7» §aFlag §e" + flag + " §aset to §b" + value + " §afor §e" + r.name + "§a.");
-    }
-
-    private int getPlayerRegionLimit(Player player) {
-        if (player.hasPermission("krikregion.unlimited") || player.hasPermission("krikregion.admin") || player.isOp()) {
-            return -1;
-        }
-        int best = getConfig().getInt("default-limit", 2);
-        Map<String, Object> rankLimits = getConfig().getSection("rank-limits").getAllMap();
-        for (Map.Entry<String, Object> entry : rankLimits.entrySet()) {
-            String rank = entry.getKey().toLowerCase();
-            if (player.hasPermission("krikregion.rank." + rank) || player.hasPermission("group." + rank)) {
-                int val = Integer.parseInt(String.valueOf(entry.getValue()));
-                if (val > best) best = val;
-            }
-        }
-        for (int i = 1; i <= 100; i++) {
-            if (player.hasPermission("krikregion.limit." + i) && i > best) {
-                best = i;
-            }
-        }
-        return best;
-    }
-
-    private String getMaxLimitDisplay(Player player) {
-        int limit = getPlayerRegionLimit(player);
-        return limit == -1 ? "∞" : String.valueOf(limit);
-    }
-
-    private List<RegionData> getOwnedRegions(Player player) {
-        List<RegionData> list = new ArrayList<>();
+    private void openManageListForm(Player player) {
+        List<String> owned = new ArrayList<>();
+        boolean isAdmin = player.isOp() || player.hasPermission("krikregion.admin");
         for (RegionData r : regions.values()) {
-            if (r.owner.equalsIgnoreCase(player.getName()) || player.hasPermission("krikregion.admin") || player.isOp()) {
-                list.add(r);
+            if (isAdmin || r.owner.equalsIgnoreCase(player.getName())) {
+                owned.add(r.name);
+            }
+        }
+        if (owned.isEmpty()) {
+            player.sendMessage(msg("no-regions"));
+            return;
+        }
+
+        formListCache.put(player.getUniqueId(), owned);
+        FormWindowSimple form = new FormWindowSimple(msg("btn-region-management"), "§7Select a region to manage:");
+        for (String name : owned) {
+            RegionData r = regions.get(name.toLowerCase());
+            form.addButton(new ElementButton("§l" + r.name + "\n§r§8Owner: " + r.owner,
+                    new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/book_writable.png")));
+        }
+        player.showFormWindow(form, FORM_MANAGE_LIST);
+    }
+
+    private void openSingleManageMenu(Player player, RegionData r) {
+        selectedRegion.put(player.getUniqueId(), r.name.toLowerCase());
+        String info = "§7Owner: §f" + r.owner + "\n"
+                + "§7Residents: §a" + (r.residents.isEmpty() ? "None" : String.join(", ", r.residents)) + "\n"
+                + "§7Guests: §e" + (r.guests.isEmpty() ? "None" : String.join(", ", r.guests));
+
+        FormWindowSimple form = new FormWindowSimple("Manage: " + r.name, info);
+        form.addButton(new ElementButton("Add Resident\n§8Full build & chest access",
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/emerald.png")));
+        form.addButton(new ElementButton("Add Guest\n§8Can open chests/doors only",
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/gold_ingot.png")));
+        form.addButton(new ElementButton("Remove Member\n§8Remove Resident or Guest",
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/redstone_dust.png")));
+        form.addButton(new ElementButton("Region Flags\n§8PvP, Break, Place, Chests...",
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/comparator.png")));
+        form.addButton(new ElementButton("Transfer Region\n§8Give ownership to player",
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/ender_pearl.png")));
+        form.addButton(new ElementButton("Teleport to Region\n§8Warp to region center",
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/items/compass_item.png")));
+        form.addButton(new ElementButton("Delete Region\n§cPermanently remove region",
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/blocks/barrier.png")));
+        player.showFormWindow(form, FORM_MANAGE_SINGLE);
+    }
+
+    private List<String> getOnlinePlayerNames(Player exclude) {
+        List<String> list = new ArrayList<>();
+        list.add("-- Select Online Player --");
+        for (Player p : Server.getInstance().getOnlinePlayers().values()) {
+            if (!p.getName().equalsIgnoreCase(exclude.getName())) {
+                list.add(p.getName());
             }
         }
         return list;
     }
 
-    private RegionData getRegionAt(Position pos) {
-        if (pos == null || pos.getLevel() == null) return null;
-        String world = pos.getLevel().getFolderName();
-        int x = pos.getFloorX();
-        int y = pos.getFloorY();
-        int z = pos.getFloorZ();
+    private void openAddResidentForm(Player player, RegionData r) {
+        List<String> online = getOnlinePlayerNames(player);
+        formListCache.put(player.getUniqueId(), online);
+
+        FormWindowCustom form = new FormWindowCustom("Add Resident - " + r.name);
+        form.addElement(new ElementLabel("§7Residents can §abreak, place, open chests, and interact §7in your region."));
+        form.addElement(new ElementDropdown("Select Online Player", online));
+        form.addElement(new ElementInput("Or Type Player Name (Optional)", "Player name"));
+        player.showFormWindow(form, FORM_ADD_RESIDENT);
+    }
+
+    private void openAddGuestForm(Player player, RegionData r) {
+        List<String> online = getOnlinePlayerNames(player);
+        formListCache.put(player.getUniqueId(), online);
+
+        FormWindowCustom form = new FormWindowCustom("Add Guest - " + r.name);
+        form.addElement(new ElementLabel("§7Guests can §eONLY open chests & doors§7. They §cCANNOT break or place §7blocks."));
+        form.addElement(new ElementDropdown("Select Online Player", online));
+        form.addElement(new ElementInput("Or Type Player Name (Optional)", "Player name"));
+        player.showFormWindow(form, FORM_ADD_GUEST);
+    }
+
+    private void openRemoveMemberForm(Player player, RegionData r) {
+        List<String> members = new ArrayList<>();
+        for (String res : r.residents) members.add("Resident: " + res);
+        for (String gst : r.guests) members.add("Guest: " + gst);
+
+        if (members.isEmpty()) {
+            player.sendMessage(msg("no-members"));
+            return;
+        }
+
+        formListCache.put(player.getUniqueId(), members);
+        FormWindowCustom form = new FormWindowCustom("Remove Member - " + r.name);
+        form.addElement(new ElementDropdown("Select Member to Remove", members));
+        player.showFormWindow(form, FORM_REMOVE_MEMBER);
+    }
+
+    private void openFlagsForm(Player player, RegionData r) {
+        FormWindowCustom form = new FormWindowCustom("Flags - " + r.name);
+        for (int i = 0; i < FLAG_KEYS.length; i++) {
+            form.addElement(new ElementToggle(FLAG_LABELS[i], r.getFlag(FLAG_KEYS[i])));
+        }
+        player.showFormWindow(form, FORM_FLAGS);
+    }
+
+    private void openTransferForm(Player player, RegionData r) {
+        List<String> online = getOnlinePlayerNames(player);
+        formListCache.put(player.getUniqueId(), online);
+
+        FormWindowCustom form = new FormWindowCustom("Transfer Region - " + r.name);
+        form.addElement(new ElementLabel("§cWarning: §7You will lose ownership of §f" + r.name + " §7after transferring."));
+        form.addElement(new ElementDropdown("Select New Owner (Online)", online));
+        form.addElement(new ElementInput("Or Type New Owner Name", "Player name"));
+        player.showFormWindow(form, FORM_TRANSFER);
+    }
+
+    private void openDeleteConfirmForm(Player player, RegionData r) {
+        FormWindowSimple form = new FormWindowSimple("Delete " + r.name + "?",
+                "§7Are you sure you want to permanently delete region §f" + r.name + "§7?");
+        form.addButton(new ElementButton("§cYes, Delete Region",
+                new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, "textures/blocks/barrier.png")));
+        form.addButton(new ElementButton("§aCancel"));
+        player.showFormWindow(form, FORM_DELETE_CONFIRM);
+    }
+
+    private void openMyRegionsForm(Player player) {
+        List<String> list = new ArrayList<>();
         for (RegionData r : regions.values()) {
-            if (r.world.equalsIgnoreCase(world) &&
-                x >= r.minX && x <= r.maxX &&
-                y >= r.minY && y <= r.maxY &&
-                z >= r.minZ && z <= r.maxZ) {
-                return r;
+            if (r.owner.equalsIgnoreCase(player.getName())
+                    || r.residents.contains(player.getName().toLowerCase())
+                    || r.guests.contains(player.getName().toLowerCase())) {
+                list.add(r.name);
             }
         }
-        return null;
-    }
-
-    private boolean canManage(Player player, RegionData r) {
-        return r.owner.equalsIgnoreCase(player.getName()) || player.hasPermission("krikregion.admin") || player.isOp();
-    }
-
-    private boolean isMember(Player player, RegionData r) {
-        if (canManage(player, r)) return true;
-        for (String m : r.members) {
-            if (m.equalsIgnoreCase(player.getName())) return true;
+        if (list.isEmpty()) {
+            player.sendMessage(msg("no-regions"));
+            return;
         }
-        return false;
+        formListCache.put(player.getUniqueId(), list);
+        FormWindowSimple form = new FormWindowSimple(msg("btn-my-regions"), "§7Tap a region to teleport:");
+        for (String name : list) {
+            RegionData r = regions.get(name.toLowerCase());
+            String role = r.owner.equalsIgnoreCase(player.getName()) ? "Owner"
+                    : (r.residents.contains(player.getName().toLowerCase()) ? "Resident" : "Guest");
+            form.addButton(new ElementButton("§l" + r.name + " §r§8[" + role + "]\n§8World: " + r.world));
+        }
+        player.showFormWindow(form, FORM_MY_REGIONS);
     }
 
-    // ==================== WAND & 12 FLAGS PROTECTION EVENTS ====================
+    private void openCurrentRegionInfo(Player player) {
+        RegionData r = getRegionAt(player);
+        if (r == null) {
+            player.sendMessage(msg("not-in-region"));
+            return;
+        }
+        String content = "§7Region Name: §f" + r.name + "\n"
+                + "§7Owner: §a" + r.owner + "\n"
+                + "§7Residents: §f" + (r.residents.isEmpty() ? "None" : String.join(", ", r.residents)) + "\n"
+                + "§7Guests: §e" + (r.guests.isEmpty() ? "None" : String.join(", ", r.guests)) + "\n"
+                + "§7Bounds: §b(" + r.minX + ", " + r.minY + ", " + r.minZ + ") §7to §b(" + r.maxX + ", " + r.maxY + ", " + r.maxZ + ")\n\n"
+                + "§l§6Active Flags:§r\n"
+                + "§7PvP: " + formatBool(r.getFlag("pvp"))
+                + " §8| §7Break: " + formatBool(r.getFlag("block-break"))
+                + " §8| §7Place: " + formatBool(r.getFlag("block-place")) + "\n"
+                + "§7Chest: " + formatBool(r.getFlag("chest"))
+                + " §8| §7Interact: " + formatBool(r.getFlag("interact"))
+                + " §8| §7Explosion: " + formatBool(r.getFlag("explosion"));
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+        FormWindowSimple form = new FormWindowSimple("Region Info: " + r.name, content);
+        form.addButton(new ElementButton("Close"));
+        player.showFormWindow(form, 48199);
+    }
+
+    private void openGuideForm(Player player) {
+        FormWindowSimple form = new FormWindowSimple(msg("btn-guide"), msg("guide-text"));
+        form.addButton(new ElementButton("Back to Menu"));
+        player.showFormWindow(form, 48198);
+    }
+
+    private String formatBool(boolean b) {
+        return b ? "§aALLOW" : "§cDENY";
+    }
+
+    // ==================== FORM RESPONSE HANDLER ====================
+
+    @EventHandler
+    public void onFormResponse(PlayerFormRespondedEvent event) {
+        Player player = event.getPlayer();
+        int id = event.getFormID();
+        if (event.wasClosed() || event.getResponse() == null) return;
+
+        if (id == 48198) {
+            openMainMenu(player);
+            return;
+        }
+
+        if (id == FORM_MAIN && event.getResponse() instanceof FormResponseSimple) {
+            int btn = ((FormResponseSimple) event.getResponse()).getClickedButtonId();
+            if (btn == 0) openManageListForm(player);
+            else if (btn == 1) openCreateRegionForm(player);
+            else if (btn == 2) openMyRegionsForm(player);
+            else if (btn == 3) openCurrentRegionInfo(player);
+            else if (btn == 4) openGuideForm(player);
+            return;
+        }
+
+        if (id == FORM_CREATE && event.getResponse() instanceof FormResponseCustom) {
+            FormResponseCustom res = (FormResponseCustom) event.getResponse();
+            String rawName = res.getInputResponse(1);
+            if (rawName == null || rawName.trim().isEmpty()) {
+                player.sendMessage(msg("invalid-name"));
+                return;
+            }
+            String name = rawName.trim().replaceAll("[^a-zA-Z0-9_]", "");
+            if (name.isEmpty() || name.length() > 20) {
+                player.sendMessage(msg("invalid-name"));
+                return;
+            }
+            if (regions.containsKey(name.toLowerCase())) {
+                player.sendMessage(msg("region-exists"));
+                return;
+            }
+
+            Position p1 = pos1Map.get(player.getUniqueId());
+            Position p2 = pos2Map.get(player.getUniqueId());
+            if (p1 == null || p2 == null || p1.getLevel() != p2.getLevel()) {
+                player.sendMessage(msg("select-positions-first"));
+                return;
+            }
+
+            int minX = Math.min(p1.getFloorX(), p2.getFloorX());
+            int minY = Math.min(p1.getFloorY(), p2.getFloorY());
+            int minZ = Math.min(p1.getFloorZ(), p2.getFloorZ());
+            int maxX = Math.max(p1.getFloorX(), p2.getFloorX());
+            int maxY = Math.max(p1.getFloorY(), p2.getFloorY());
+            int maxZ = Math.max(p1.getFloorZ(), p2.getFloorZ());
+            String world = p1.getLevel().getFolderName();
+
+            if (overlapsExisting(world, minX, minY, minZ, maxX, maxY, maxZ)) {
+                player.sendMessage(msg("region-overlap"));
+                return;
+            }
+
+            RegionData r = new RegionData(name, player.getName(), world, minX, minY, minZ, maxX, maxY, maxZ);
+            for (String flag : FLAG_KEYS) {
+                r.flags.put(flag, getDefaultFlag(flag));
+            }
+            regions.put(name.toLowerCase(), r);
+            saveRegions();
+
+            pos1Map.remove(player.getUniqueId());
+            pos2Map.remove(player.getUniqueId());
+            clearSelectionBox(player);
+
+            player.sendMessage(msg("region-created").replace("{region}", name));
+            return;
+        }
+
+        if (id == FORM_MANAGE_LIST && event.getResponse() instanceof FormResponseSimple) {
+            int idx = ((FormResponseSimple) event.getResponse()).getClickedButtonId();
+            List<String> list = formListCache.get(player.getUniqueId());
+            if (list == null || idx < 0 || idx >= list.size()) return;
+            RegionData r = regions.get(list.get(idx).toLowerCase());
+            if (r != null) openSingleManageMenu(player, r);
+            return;
+        }
+
+        if (id == FORM_MANAGE_SINGLE && event.getResponse() instanceof FormResponseSimple) {
+            String rKey = selectedRegion.get(player.getUniqueId());
+            RegionData r = rKey == null ? null : regions.get(rKey);
+            if (r == null) return;
+
+            int btn = ((FormResponseSimple) event.getResponse()).getClickedButtonId();
+            if (btn == 0) openAddResidentForm(player, r);
+            else if (btn == 1) openAddGuestForm(player, r);
+            else if (btn == 2) openRemoveMemberForm(player, r);
+            else if (btn == 3) openFlagsForm(player, r);
+            else if (btn == 4) openTransferForm(player, r);
+            else if (btn == 5) teleportToRegion(player, r);
+            else if (btn == 6) openDeleteConfirmForm(player, r);
+            return;
+        }
+
+        if ((id == FORM_ADD_RESIDENT || id == FORM_ADD_GUEST) && event.getResponse() instanceof FormResponseCustom) {
+            String rKey = selectedRegion.get(player.getUniqueId());
+            RegionData r = rKey == null ? null : regions.get(rKey);
+            if (r == null) return;
+
+            FormResponseCustom res = (FormResponseCustom) event.getResponse();
+            List<String> online = formListCache.get(player.getUniqueId());
+            int dropIdx = res.getDropdownResponse(1).getElementID();
+            String typed = res.getInputResponse(2);
+
+            String target = "";
+            if (typed != null && !typed.trim().isEmpty()) {
+                target = typed.trim();
+            } else if (online != null && dropIdx > 0 && dropIdx < online.size()) {
+                target = online.get(dropIdx);
+            }
+
+            if (target.isEmpty() || target.equalsIgnoreCase(r.owner)) {
+                player.sendMessage(msg("invalid-player"));
+                return;
+            }
+
+            String lower = target.toLowerCase();
+            r.residents.remove(lower);
+            r.guests.remove(lower);
+
+            if (id == FORM_ADD_RESIDENT) {
+                r.residents.add(lower);
+                saveRegions();
+                player.sendMessage(msg("resident-added").replace("{player}", target).replace("{region}", r.name));
+            } else {
+                r.guests.add(lower);
+                saveRegions();
+                player.sendMessage(msg("guest-added").replace("{player}", target).replace("{region}", r.name));
+            }
+            return;
+        }
+
+        if (id == FORM_REMOVE_MEMBER && event.getResponse() instanceof FormResponseCustom) {
+            String rKey = selectedRegion.get(player.getUniqueId());
+            RegionData r = rKey == null ? null : regions.get(rKey);
+            if (r == null) return;
+
+            FormResponseCustom res = (FormResponseCustom) event.getResponse();
+            List<String> members = formListCache.get(player.getUniqueId());
+            int idx = res.getDropdownResponse(0).getElementID();
+            if (members == null || idx < 0 || idx >= members.size()) return;
+
+            String entry = members.get(idx);
+            String target = entry.replace("Resident: ", "").replace("Guest: ", "").trim();
+            r.residents.remove(target.toLowerCase());
+            r.guests.remove(target.toLowerCase());
+            saveRegions();
+            player.sendMessage(msg("member-removed").replace("{player}", target).replace("{region}", r.name));
+            return;
+        }
+
+        if (id == FORM_FLAGS && event.getResponse() instanceof FormResponseCustom) {
+            String rKey = selectedRegion.get(player.getUniqueId());
+            RegionData r = rKey == null ? null : regions.get(rKey);
+            if (r == null) return;
+
+            FormResponseCustom res = (FormResponseCustom) event.getResponse();
+            for (int i = 0; i < FLAG_KEYS.length; i++) {
+                r.flags.put(FLAG_KEYS[i], res.getToggleResponse(i));
+            }
+            saveRegions();
+            player.sendMessage(msg("flags-updated").replace("{region}", r.name));
+            return;
+        }
+
+        if (id == FORM_TRANSFER && event.getResponse() instanceof FormResponseCustom) {
+            String rKey = selectedRegion.get(player.getUniqueId());
+            RegionData r = rKey == null ? null : regions.get(rKey);
+            if (r == null) return;
+
+            FormResponseCustom res = (FormResponseCustom) event.getResponse();
+            List<String> online = formListCache.get(player.getUniqueId());
+            int dropIdx = res.getDropdownResponse(1).getElementID();
+            String typed = res.getInputResponse(2);
+
+            String newOwner = "";
+            if (typed != null && !typed.trim().isEmpty()) {
+                newOwner = typed.trim();
+            } else if (online != null && dropIdx > 0 && dropIdx < online.size()) {
+                newOwner = online.get(dropIdx);
+            }
+
+            if (newOwner.isEmpty() || newOwner.equalsIgnoreCase(r.owner)) {
+                player.sendMessage(msg("invalid-player"));
+                return;
+            }
+
+            r.owner = newOwner;
+            r.residents.remove(newOwner.toLowerCase());
+            r.guests.remove(newOwner.toLowerCase());
+            saveRegions();
+            player.sendMessage(msg("region-transferred").replace("{region}", r.name).replace("{player}", newOwner));
+            return;
+        }
+
+        if (id == FORM_DELETE_CONFIRM && event.getResponse() instanceof FormResponseSimple) {
+            String rKey = selectedRegion.get(player.getUniqueId());
+            RegionData r = rKey == null ? null : regions.get(rKey);
+            if (r == null) return;
+
+            int btn = ((FormResponseSimple) event.getResponse()).getClickedButtonId();
+            if (btn == 0) {
+                regions.remove(r.name.toLowerCase());
+                regionsConfig.remove(r.name);
+                regionsConfig.save();
+                player.sendMessage(msg("region-deleted").replace("{region}", r.name));
+            } else {
+                openSingleManageMenu(player, r);
+            }
+            return;
+        }
+
+        if (id == FORM_MY_REGIONS && event.getResponse() instanceof FormResponseSimple) {
+            int idx = ((FormResponseSimple) event.getResponse()).getClickedButtonId();
+            List<String> list = formListCache.get(player.getUniqueId());
+            if (list == null || idx < 0 || idx >= list.size()) return;
+            RegionData r = regions.get(list.get(idx).toLowerCase());
+            if (r != null) teleportToRegion(player, r);
+        }
+    }
+
+    private void teleportToRegion(Player player, RegionData r) {
+        Level level = Server.getInstance().getLevelByName(r.world);
+        if (level == null) {
+            player.sendMessage(msg("world-not-found"));
+            return;
+        }
+        int cx = (r.minX + r.maxX) / 2;
+        int cz = (r.minZ + r.maxZ) / 2;
+        int cy = level.getHighestBlockAt(cx, cz) + 1;
+        if (cy < r.minY || cy > r.maxY + 5) cy = r.maxY + 1;
+        player.teleport(new Position(cx + 0.5, cy, cz + 0.5, level));
+        player.sendMessage(msg("teleported").replace("{region}", r.name));
+    }
+
+    // ==================== WAND & 12 PROTECTION FLAGS ====================
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onWandInteract(PlayerInteractEvent event) {
+        Player player = event.getPlayer();
+        Item item = event.getItem();
+        if (item == null || item.getId() != Item.WOODEN_AXE) return;
+        Block block = event.getBlock();
+        if (block == null || block.getId() == 0) return;
+
+        long now = System.currentTimeMillis();
+        if (now - wandCooldown.getOrDefault(player.getUniqueId(), 0L) < 250) {
+            event.setCancelled(true);
+            return;
+        }
+        wandCooldown.put(player.getUniqueId(), now);
+
+        if (event.getAction() == PlayerInteractEvent.Action.LEFT_CLICK_BLOCK) {
+            event.setCancelled(true);
+            setPos1(player, block);
+        } else if (event.getAction() == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) {
+            event.setCancelled(true);
+            setPos2(player, block);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onWandBreak(BlockBreakEvent event) {
+        Player player = event.getPlayer();
+        Item item = player.getInventory().getItemInHand();
+        if (item == null || item.getId() != Item.WOODEN_AXE) return;
+
+        event.setCancelled(true);
+        long now = System.currentTimeMillis();
+        if (now - wandCooldown.getOrDefault(player.getUniqueId(), 0L) < 250) return;
+        wandCooldown.put(player.getUniqueId(), now);
+
+        setPos1(player, event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockBreak(BlockBreakEvent event) {
+        Player player = event.getPlayer();
+        RegionData r = getRegionAt(event.getBlock().getLocation());
+        if (r == null || r.canBuild(player)) return;
+        if (!r.getFlag("block-break")) {
+            event.setCancelled(true);
+            sendBottomWarning(player, "warn-break");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        Player player = event.getPlayer();
+        RegionData r = getRegionAt(event.getBlock().getLocation());
+        if (r == null || r.canBuild(player)) return;
+        if (!r.getFlag("block-place")) {
+            event.setCancelled(true);
+            sendBottomWarning(player, "warn-place");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onInteract(PlayerInteractEvent event) {
+        if (event.getAction() != PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) return;
         Player player = event.getPlayer();
         Block block = event.getBlock();
         if (block == null) return;
 
-        // Clear visual outline if player touches fake structure block without wand
-        Position vis = activeVisualBlocks.get(player.getUniqueId());
-        if (vis != null && vis.getLevel() == block.getLevel() &&
-            vis.getFloorX() == block.getFloorX() && vis.getFloorY() == block.getFloorY() && vis.getFloorZ() == block.getFloorZ()) {
-            if (player.getInventory().getItemInHand().getId() != Item.WOODEN_AXE) {
-                clearSelectionOutline(player);
-            }
-        }
-
-        // SWorldEdit //wand Wooden Axe integration
-        if (player.getInventory().getItemInHand().getId() == Item.WOODEN_AXE) {
-            long now = System.currentTimeMillis();
-            if (now - wandCooldown.getOrDefault(player.getUniqueId(), 0L) < 250) {
-                event.setCancelled(true);
-                return;
-            }
-            wandCooldown.put(player.getUniqueId(), now);
-
-            if (event.getAction() == PlayerInteractEvent.Action.LEFT_CLICK_BLOCK) {
-                setPos1(player, block);
-                event.setCancelled(true);
-                return;
-            } else if (event.getAction() == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) {
-                setPos2(player, block);
-                event.setCancelled(true);
-                return;
-            }
-        }
-
-        RegionData r = getRegionAt(block);
-        if (r == null || isMember(player, r)) return;
+        RegionData r = getRegionAt(block.getLocation());
+        if (r == null || r.canInteract(player)) return;
 
         int id = block.getId();
         if (isContainer(id)) {
             if (!r.getFlag("chest")) {
                 event.setCancelled(true);
-                player.sendMessage("§7» §cYou cannot open containers in this region.");
+                sendBottomWarning(player, "warn-chest");
             }
         } else if (isInteractable(id)) {
             if (!r.getFlag("interact")) {
                 event.setCancelled(true);
-                player.sendMessage("§7» §cYou cannot interact here.");
+                sendBottomWarning(player, "warn-interact");
             }
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onBlockBreak(BlockBreakEvent event) {
-        Player player = event.getPlayer();
-        Block block = event.getBlock();
-
-        // SWorldEdit //wand left-click break support
-        if (player.getInventory().getItemInHand().getId() == Item.WOODEN_AXE) {
-            setPos1(player, block);
-            event.setCancelled(true);
-            return;
-        }
-
-        RegionData r = getRegionAt(block);
-        if (r != null && !isMember(player, r) && !r.getFlag("block-break")) {
-            event.setCancelled(true);
-            player.sendMessage("§7» §cYou cannot break blocks in this region.");
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onBlockPlace(BlockPlaceEvent event) {
-        Player player = event.getPlayer();
-        RegionData r = getRegionAt(event.getBlock());
-        if (r != null && !isMember(player, r) && !r.getFlag("block-place")) {
-            event.setCancelled(true);
-            player.sendMessage("§7» §cYou cannot place blocks in this region.");
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEntityDamage(EntityDamageEvent event) {
         Entity entity = event.getEntity();
-        RegionData r = getRegionAt(entity.getPosition());
+        RegionData r = getRegionAt(entity);
         if (r == null) return;
 
-        if (entity instanceof Player && event.getCause() == EntityDamageEvent.DamageCause.FALL) {
+        if (event.getCause() == EntityDamageEvent.DamageCause.FALL && entity instanceof Player) {
             if (!r.getFlag("fall-damage")) {
                 event.setCancelled(true);
-                return;
             }
+            return;
         }
 
         if (event instanceof EntityDamageByEntityEvent) {
             Entity damager = ((EntityDamageByEntityEvent) event).getDamager();
-            if (entity instanceof Player && damager instanceof Player) {
-                if (!r.getFlag("pvp")) {
-                    event.setCancelled(true);
-                    ((Player) damager).sendMessage("§7» §cPvP is disabled in this region.");
-                }
-            } else if (!(entity instanceof Player) && damager instanceof Player) {
-                Player p = (Player) damager;
-                if (!isMember(p, r) && !r.getFlag("damage-animals")) {
-                    event.setCancelled(true);
-                    p.sendMessage("§7» §cYou cannot damage animals/mobs in this region.");
+            if (damager instanceof Player) {
+                Player attacker = (Player) damager;
+                if (entity instanceof Player) {
+                    if (!r.getFlag("pvp")) {
+                        event.setCancelled(true);
+                        sendBottomWarning(attacker, "warn-pvp");
+                    }
+                } else if (entity instanceof EntityAnimal) {
+                    if (!r.canBuild(attacker) && !r.getFlag("damage-animals")) {
+                        event.setCancelled(true);
+                        sendBottomWarning(attacker, "warn-animals");
+                    }
                 }
             }
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onExplode(EntityExplodeEvent event) {
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onExplosion(EntityExplodeEvent event) {
         event.getBlockList().removeIf(b -> {
-            RegionData r = getRegionAt(b);
+            RegionData r = getRegionAt(b.getLocation());
             return r != null && !r.getFlag("explosion");
         });
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onItemDrop(PlayerDropItemEvent event) {
-        Player p = event.getPlayer();
-        RegionData r = getRegionAt(p.getPosition());
-        if (r != null && !isMember(p, r) && !r.getFlag("item-drop")) {
+        Player player = event.getPlayer();
+        RegionData r = getRegionAt(player);
+        if (r != null && !r.canBuild(player) && !r.getFlag("item-drop")) {
+            event.setCancelled(true);
+            sendBottomWarning(player, "warn-drop");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onItemPickup(InventoryPickupItemEvent event) {
+        if (!(event.getInventory().getHolder() instanceof Player)) return;
+        Player player = (Player) event.getInventory().getHolder();
+        RegionData r = getRegionAt(event.getItem());
+        if (r != null && !r.canBuild(player) && !r.getFlag("item-pickup")) {
             event.setCancelled(true);
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onItemPickup(InventoryPickupItemEvent event) {
-        if (event.getInventory().getHolder() instanceof Player) {
-            Player p = (Player) event.getInventory().getHolder();
-            RegionData r = getRegionAt(event.getItem().getPosition());
-            if (r != null && !isMember(p, r) && !r.getFlag("item-pickup")) {
-                event.setCancelled(true);
-            }
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onMobSpawn(EntitySpawnEvent event) {
-        Entity e = event.getEntity();
-        if (e instanceof EntityLiving && !(e instanceof Player)) {
-            RegionData r = getRegionAt(e.getPosition());
+        Entity entity = event.getEntity();
+        if (entity instanceof EntityMob) {
+            RegionData r = getRegionAt(entity);
             if (r != null && !r.getFlag("mob-spawn")) {
-                e.close();
+                entity.close();
             }
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onBlockIgnite(BlockIgniteEvent event) {
-        RegionData r = getRegionAt(event.getBlock());
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockBurn(BlockBurnEvent event) {
+        RegionData r = getRegionAt(event.getBlock().getLocation());
         if (r != null && !r.getFlag("fire")) {
             event.setCancelled(true);
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onBlockBurn(BlockBurnEvent event) {
-        RegionData r = getRegionAt(event.getBlock());
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockIgnite(BlockIgniteEvent event) {
+        RegionData r = getRegionAt(event.getBlock().getLocation());
         if (r != null && !r.getFlag("fire")) {
             event.setCancelled(true);
         }
@@ -931,38 +1030,48 @@ public class Main extends PluginBase implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        UUID id = event.getPlayer().getUniqueId();
-        activeVisualBlocks.remove(id);
-        pos1Map.remove(id);
-        pos2Map.remove(id);
-        selectedRegionMap.remove(id);
-        listedRegionsMap.remove(id);
+        UUID uuid = event.getPlayer().getUniqueId();
+        pos1Map.remove(uuid);
+        pos2Map.remove(uuid);
+        activeBoxOrigin.remove(uuid);
+        wandCooldown.remove(uuid);
+        warnCooldown.remove(uuid);
+        selectedRegion.remove(uuid);
+        formListCache.remove(uuid);
     }
 
-        private boolean isContainer(int id) {
-        return id == 54 || id == 146 || id == 130 || // Chests & EnderChest
-               id == 61 || id == 62 || id == 154 ||  // Furnace & Hopper
-               id == 125 || id == 23 || id == 218 || id == 205 || // Dropper, Dispenser, Shulker
-               id == 458 || id == 451 || id == 453;  // Barrel, Blast Furnace, Smoker
+    private boolean isContainer(int id) {
+        return id == BlockID.CHEST || id == BlockID.TRAPPED_CHEST || id == BlockID.ENDER_CHEST
+                || id == BlockID.FURNACE || id == BlockID.BURNING_FURNACE || id == BlockID.HOPPER_BLOCK
+                || id == BlockID.DROPPER || id == BlockID.DISPENSER || id == BlockID.SHULKER_BOX
+                || id == BlockID.UNDYED_SHULKER_BOX || id == BlockID.BARREL || id == BlockID.BLAST_FURNACE
+                || id == BlockID.SMOKER || id == BlockID.BREWING_STAND_BLOCK;
     }
 
     private boolean isInteractable(int id) {
-        return id == 64 || id == 193 || id == 194 || id == 195 || id == 196 || id == 197 || // Doors
-               id == 96 || id == 400 || id == 401 || id == 402 || id == 403 || id == 404 || // Trapdoors
-               id == 107 || id == 183 || id == 184 || id == 185 || id == 186 || id == 187 || // Fence Gates
-               id == 69 || id == 77 || id == 143 || // Lever & Buttons
-               id == 145 || id == 58 || id == 116 || id == 26; // Anvil, Crafting, Enchant, Bed
+        return id == BlockID.WOODEN_DOOR_BLOCK || id == BlockID.SPRUCE_DOOR_BLOCK || id == BlockID.BIRCH_DOOR_BLOCK
+                || id == BlockID.JUNGLE_DOOR_BLOCK || id == BlockID.ACACIA_DOOR_BLOCK || id == BlockID.DARK_OAK_DOOR_BLOCK
+                || id == BlockID.TRAPDOOR || id == BlockID.FENCE_GATE || id == BlockID.SPRUCE_FENCE_GATE
+                || id == BlockID.BIRCH_FENCE_GATE || id == BlockID.JUNGLE_FENCE_GATE || id == BlockID.ACACIA_FENCE_GATE
+                || id == BlockID.DARK_OAK_FENCE_GATE || id == BlockID.LEVER || id == BlockID.STONE_BUTTON
+                || id == BlockID.WOODEN_BUTTON || id == BlockID.BED_BLOCK || id == BlockID.CRAFTING_TABLE
+                || id == BlockID.ANVIL || id == BlockID.ENCHANTING_TABLE || id == BlockID.NOTEBLOCK
+                || id == BlockID.BEACON || id == BlockID.COMPARATOR_BLOCK_UNPOWERED || id == BlockID.COMPARATOR_BLOCK_POWERED
+                || id == BlockID.REPEATER_BLOCK_UNPOWERED || id == BlockID.REPEATER_BLOCK_POWERED;
     }
 
-    private static class RegionData {
-        final String name;
-        final String owner;
-        final String world;
-        final int minX, minY, minZ, maxX, maxY, maxZ;
-        final List<String> members;
-        final Map<String, Boolean> flags;
+    // ==================== REGION MODEL ====================
 
-        RegionData(String name, String owner, String world, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, List<String> members, Map<String, Boolean> flags) {
+    private static class RegionData {
+        String name;
+        String owner;
+        String world;
+        int minX, minY, minZ, maxX, maxY, maxZ;
+        Set<String> residents = new HashSet<>();
+        Set<String> guests = new HashSet<>();
+        Map<String, Boolean> flags = new HashMap<>();
+
+        RegionData(String name, String owner, String world, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
             this.name = name;
             this.owner = owner;
             this.world = world;
@@ -972,12 +1081,21 @@ public class Main extends PluginBase implements Listener {
             this.maxX = maxX;
             this.maxY = maxY;
             this.maxZ = maxZ;
-            this.members = members;
-            this.flags = flags;
         }
 
-        boolean getFlag(String flag) {
-            return flags.getOrDefault(flag, false);
+        boolean canBuild(Player player) {
+            if (player.isOp() || player.hasPermission("krikregion.admin")) return true;
+            String n = player.getName().toLowerCase();
+            return owner.equalsIgnoreCase(n) || residents.contains(n);
+        }
+
+        boolean canInteract(Player player) {
+            if (canBuild(player)) return true;
+            return guests.contains(player.getName().toLowerCase());
+        }
+
+        boolean getFlag(String key) {
+            return flags.getOrDefault(key, false);
         }
     }
 }
