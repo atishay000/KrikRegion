@@ -1,20 +1,24 @@
 name: KrikRegion
 main: com.krik.region.Main
-version: 1.0.0
+version: "2.0.0"
 api: ["1.0.0"]
 author: KrikCraft
-softdepend: [SWorldEdit, Multipass, WorldEdit]
+description: GamePE Style Region Protection & UI Menu for Nukkit-MOT
 
 commands:
   rg:
-    description: Open GamePE Region Menu
-    usage: /rg
-    aliases: [region]
+    description: Open KrikRegion menu or manage regions
+    usage: "/rg [pos1|pos2|create|delete|info|list|addresident|removeresident|addguest|removeguest|transfer|setlimit|clear|reload]"
+    aliases: ["region", "krikregion"]
+    permission: krikregion.use
 
 permissions:
+  krikregion.use:
+    description: Allow using /rg commands and menu
+    default: true
   krikregion.admin:
-    description: Admin access for KrikRegion
+    description: Admin bypass and reload/setlimit commands
     default: op
   krikregion.unlimited:
-    description: Unlimited regions permission
+    description: Create unlimited regions
     default: op
