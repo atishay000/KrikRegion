@@ -1053,12 +1053,13 @@ public class Main extends PluginBase implements Listener {
                 || id == BlockID.JUNGLE_DOOR_BLOCK || id == BlockID.ACACIA_DOOR_BLOCK || id == BlockID.DARK_OAK_DOOR_BLOCK
                 || id == BlockID.TRAPDOOR || id == BlockID.FENCE_GATE || id == BlockID.SPRUCE_FENCE_GATE
                 || id == BlockID.BIRCH_FENCE_GATE || id == BlockID.JUNGLE_FENCE_GATE || id == BlockID.ACACIA_FENCE_GATE
-                || id == BlockID.DARK_OAK_FENCE_GATE || id == BlockID.LEVER || id == BlockID.STONE_BUTTON
+                || id == BlockID.TRAPDOOR || id == BlockID.FENCE_GATE || id == BlockID.FENCE_GATE_SPRUCE
+                || id == BlockID.FENCE_GATE_BIRCH || id == BlockID.FENCE_GATE_JUNGLE || id == BlockID.FENCE_GATE_ACACIA
+                || id == BlockID.FENCE_GATE_DARK_OAK || id == BlockID.LEVER || id == BlockID.STONE_BUTTON
                 || id == BlockID.WOODEN_BUTTON || id == BlockID.BED_BLOCK || id == BlockID.CRAFTING_TABLE
                 || id == BlockID.ANVIL || id == BlockID.ENCHANTING_TABLE || id == BlockID.NOTEBLOCK
-                || id == BlockID.BEACON || id == BlockID.COMPARATOR_BLOCK_UNPOWERED || id == BlockID.COMPARATOR_BLOCK_POWERED
+                || id == BlockID.BEACON || id == BlockID.UNPOWERED_COMPARATOR || id == BlockID.POWERED_COMPARATOR
                 || id == BlockID.UNPOWERED_REPEATER || id == BlockID.POWERED_REPEATER;
-    }
 
     // ==================== REGION MODEL ====================
 
