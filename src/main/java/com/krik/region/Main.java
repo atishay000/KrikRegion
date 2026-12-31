@@ -1057,7 +1057,7 @@ public class Main extends PluginBase implements Listener {
                 || id == BlockID.WOODEN_BUTTON || id == BlockID.BED_BLOCK || id == BlockID.CRAFTING_TABLE
                 || id == BlockID.ANVIL || id == BlockID.ENCHANTING_TABLE || id == BlockID.NOTEBLOCK
                 || id == BlockID.BEACON || id == BlockID.COMPARATOR_BLOCK_UNPOWERED || id == BlockID.COMPARATOR_BLOCK_POWERED
-                || id == BlockID.REPEATER_BLOCK_UNPOWERED || id == BlockID.REPEATER_BLOCK_POWERED;
+                || id == BlockID.UNPOWERED_REPEATER || id == BlockID.POWERED_REPEATER;
     }
 
     // ==================== REGION MODEL ====================
