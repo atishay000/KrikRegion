@@ -1,5 +1,6 @@
 package com.krik.region;
 
+import cn.nukkit.level.GlobalBlockPalette;
 import cn.nukkit.Player;
 import cn.nukkit.Server;
 import cn.nukkit.block.Block;
@@ -301,7 +302,7 @@ public class Main extends PluginBase implements Listener {
         ubp.y = sbY;
         ubp.z = sbZ;
         ubp.flags = UpdateBlockPacket.FLAG_NETWORK;
-        ubp.blockRuntimeId = Block.get(BlockID.STRUCTURE_BLOCK).getRuntimeId();
+        ubp.blockRuntimeId = GlobalBlockPalette.getOrCreateRuntimeId(252, 0);
         player.dataPacket(ubp);
 
         try {
