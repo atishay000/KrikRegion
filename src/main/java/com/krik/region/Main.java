@@ -1,4 +1,4 @@
-package com.krikcraft.krikregion;
+package com.krik.region;
 
 import cn.nukkit.Player;
 import cn.nukkit.block.Block;
@@ -202,7 +202,8 @@ public class Main extends PluginBase implements Listener {
     // ==================== OVERRIDE ESSENTIALS /GM & SUGGESTIONS ====================
 
     private void overrideGamemodeCommand() {
-        if (!(getServer().getCommandMap() instanceof SimpleCommandMap map)) return;
+        SimpleCommandMap map = getServer().getCommandMap();
+        if (map == null) return;
 
         List<String> blocked = Arrays.asList(
                 "gm", "gamemode", "gms", "gmc", "gma", "gmt",
