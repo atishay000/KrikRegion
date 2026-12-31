@@ -1,5 +1,5 @@
 name: KrikRegion
-main: com.krikcraft.krikregion.Main
+main: com.krik.region.Main
 version: 2.1.0
 api: ["1.0.0"]
 author: KrikCraft
