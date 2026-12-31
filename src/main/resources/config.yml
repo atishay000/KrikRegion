@@ -1,20 +1,21 @@
-default-region-limit: 2
+# KrikRegion Configuration (Nukkit-MOT)
+settings:
+  # 252 = Structure Block (GamePE White 3D Wireframe Lines)
+  # 246 = Glowing Obsidian | 20 = Glass
+  selection-block-id: 252
+  selection-block-meta: 0
+  max-wireframe-blocks: 450
+  wand-enabled: true
+  default-region-limit: 2
 
-# Permission format: krikregion.limit.<rank>
-rank-limits:
-  vip: 4
-  premium: 5
-  creative: 6
-  moderator: 7
-  admin: 8
-  operator: 10
-  creator: 15
-  owner: 25
-  potentate: 30
-  sponsor: 45
-  OP: 60
-  mister: 80
+# Rank ya Player ke hisab se Region Limit
+limits:
+  default: 2
+  vip: 3
+  premium: 8
+  administer: -1
 
+# Naya region banne par in 12 flags ki default setting
 default-flags:
   pvp: true
   block-break: false
@@ -28,9 +29,3 @@ default-flags:
   damage-animals: false
   fall-damage: true
   fire: false
-
-  #Staff ranks
-  helper: 350
-  HD.moder: 400
-  administer: -1
-  
