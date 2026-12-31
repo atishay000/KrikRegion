@@ -1,23 +1,58 @@
-only-in-game: "&cYeh command sirf game ke andar kaam karti hai!"
-wand-received: "&dAapko Region Wand mil gaya! Left-click se Pos1 aur Right-click se Pos2 chunein."
-pos1-set: "&aPosition 1 set ho gayi: &e{pos}"
-pos2-set: "&aPosition 2 set ho gayi: &e{pos}"
-select-pos-first: "&cPehle Pos1 aur Pos2 select karein!"
-invalid-region-name: "&cRegion ka naam sirf letters aur numbers (2-16) mein likhein!"
-region-exists: "&cIs naam ka region pehle se bana hua hai!"
-different-worlds: "&cPos1 aur Pos2 ek hi world mein hone chahiye!"
-max-regions-reached: "&cAap maximum {max} regions hi bana sakte hain!"
-region-too-big: "&cYeh region bahut bada hai! Maximum limit {max} blocks hai."
-region-overlap: "&cYeh area kisi doosre region se takra raha hai!"
-region-created: "&aRegion &e{region} &asafaltapurvak ban gaya!"
-region-not-found: "&cIs naam ka koi region nahi mila!"
-not-region-owner: "&cAap is region ke owner nahi hain!"
-region-deleted: "&cRegion &e{region} &cdelete kar diya gaya!"
-member-added: "&aPlayer &e{player} &ako region &e{region} &amein add kar diya gaya!"
-member-removed: "&cPlayer &e{player} &cko region &e{region} &cse hata diya gaya!"
-no-regions: "&eAapne abhi tak koi region nahi banaya hai."
-no-build-permission: "&cYeh area protected hai! Aap yahan blocks tod ya laga nahi sakte."
-no-interact-permission: "&cYeh area protected hai! Aap yahan chest ya door use nahi kar sakte."
-usage-delete: "&cSahi tarika: /rg delete <regionName>"
-usage-addmember: "&cSahi tarika: /rg addmember <regionName> <player>"
-usage-removemember: "&cSahi tarika: /rg removemember <regionName> <player>"
+menu-title: "Menu"
+btn-region-management: "Region Management"
+btn-create-region: "Create Region"
+btn-my-regions: "My Regions"
+btn-current-info: "Current Region Info"
+btn-guide: "Guide"
+
+pos1-set: "&7» &aPosition 1 set to &f{x} {y} {z} &7(&e{blocks} blocks total&7)"
+pos2-set: "&7» &aPosition 2 set to &f{x} {y} {z} &7(&e{blocks} blocks total&7)"
+selection-cleared: "&7» &eSelection cleared."
+
+select-positions-first: "&7» &cPlease select Pos1 and Pos2 using a Wooden Axe (//wand) first!"
+region-limit-reached: "&7» &cYou have reached your maximum region limit ({limit})!"
+invalid-name: "&7» &cInvalid region name! Use letters or numbers only (max 20 chars)."
+region-exists: "&7» &cA region with that name already exists!"
+region-overlap: "&7» &cYour selection overlaps with an existing region!"
+region-created: "&7» &aRegion &f{region} &ahas been created and protected!"
+region-deleted: "&7» &cRegion &f{region} &chas been permanently deleted."
+region-transferred: "&7» &aRegion &f{region} &atransferred to &f{player}&a!"
+no-regions: "&7» &cYou do not own or belong to any regions."
+not-in-region: "&7» &eYou are currently standing in wilderness (no region)."
+no-members: "&7» &cThis region has no residents or guests to remove."
+invalid-player: "&7» &cPlease select or enter a valid player name!"
+resident-added: "&7» &aAdded &f{player} &aas a Resident in &f{region}&a."
+guest-added: "&7» &eAdded &f{player} &eas a Guest in &f{region}&e."
+member-removed: "&7» &cRemoved &f{player} &cfrom &f{region}&c."
+flags-updated: "&7» &aFlags updated for region &f{region}&a!"
+teleported: "&7» &aTeleported to region &f{region}&a."
+world-not-found: "&7» &cRegion world is not loaded."
+no-permission: "&7» &cYou do not have permission to do that."
+reloaded: "&7» &aKrikRegion config & messages reloaded!"
+
+# Bottom Action Bar warnings (GamePE style)
+warn-break: "&cYou cannot break blocks in this region!"
+warn-place: "&cYou cannot place blocks in this region!"
+warn-chest: "&cYou cannot open containers in this region!"
+warn-interact: "&cYou cannot interact with this in this region!"
+warn-pvp: "&cPvP is disabled in this region!"
+warn-animals: "&cYou cannot harm animals in this region!"
+warn-drop: "&cYou cannot drop items in this region!"
+
+guide-text: |-
+  &l&6How to Protect Your Land:&r
+  &e1. &7Get a Wooden Axe using &f//wand&7.
+  &e2. &7Break/Left-click a block for &aPos1 &7and Tap/Right-click another corner for &aPos2&7.
+  &e3. &7Type &f/rg &7and tap &aCreate Region&7.
+
+  &l&6Member Roles:&r
+  &a• Resident: &7Can break, place, open chests & interact.
+  &e• Guest: &7Can ONLY open chests & doors (cannot break or place).
+
+  &l&6Commands:&r
+  &f/rg &7- Open Region Menu
+  &f/rg pos1 &7| &f/rg pos2 &7- Set positions manually
+  &f/rg clear &7- Clear selection border
+  &f/rg info &7- Current region info
+
+no-permission-cmd: "&cNo permission."
