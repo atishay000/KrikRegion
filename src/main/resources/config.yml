@@ -1,5 +1,36 @@
-# KrikCraft rg Settings
-prefix: "&8[&b&lKrik&cCraft&8] &r"
-wand-name: "&6&lKrik Wand"
-max-regions-per-player: 50
-max-region-size: 5000
+default-region-limit: 2
+
+# Permission format: krikregion.limit.<rank>
+rank-limits:
+  vip: 4
+  premium: 5
+  creative: 6
+  moderator: 7
+  admin: 8
+  operator: 10
+  creator: 15
+  owner: 25
+  potentate: 30
+  sponsor: 45
+  OP: 60
+  mister: 80
+
+default-flags:
+  pvp: true
+  block-break: false
+  block-place: false
+  chest: false
+  interact: false
+  explosion: false
+  item-drop: true
+  item-pickup: true
+  mob-spawn: true
+  damage-animals: false
+  fall-damage: true
+  fire: false
+
+  #Staff ranks
+  helper: 350
+  HD.moder: 400
+  administer: -1
+  
