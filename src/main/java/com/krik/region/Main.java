@@ -876,9 +876,144 @@ public class Main extends PluginBase implements Listener {
         p.showFormWindow(f, fid);
     }
 
-    private void openRemoveList(Player p, String rg, String role, int fid, String title) {
+        private void openRemoveList(Player p, String rg, String role, int fid, String title) {
         List<String> list = regionsConfig.getStringList(rg + "." + role);
         if (list.isEmpty()) {
             p.sendMessage(msg("prefix") + "§eNo members found.");
             openManageRegionMenu(p, rg);
             return;
+        }
+        listCache.put(p.getName().toLowerCase(), list);
+        FormWindowSimple f = new FormWindowSimple(title, "§7Click a player to remove:");
+        for (String m : list) {
+            f.addButton(new ElementButton("§c" + m, new ElementButtonImageData("path", "textures/items/name_tag")));
+        }
+        f.addButton(new ElementButton(msg("btn-back")));
+        p.showFormWindow(f, fid);
+    }
+
+    private void openFlagsMenu(Player p, String rg) {
+        FormWindowCustom f = new FormWindowCustom("§l§dFlags (12): §e" + rg);
+        for (int i = 0; i < FLAGS.length; i++) {
+            f.addElement(new ElementToggle("§e" + FLAG_NAMES[i], getFlag(rg, FLAGS[i])));
+        }
+        p.showFormWindow(f, F_FLAGS);
+    }
+
+    private void openDeleteConfirm(Player p, String rg) {
+        FormWindowSimple f = new FormWindowSimple("§l§4Delete: " + rg, "§cDelete region §e" + rg + " §cpermanently?");
+        f.addButton(new ElementButton("§4§lYES, DELETE", new ElementButtonImageData("path", "textures/blocks/barrier")));
+        f.addButton(new ElementButton(msg("btn-back")));
+        p.showFormWindow(f, F_DELETE);
+    }
+
+    private void openMyRegionsMenu(Player p) {
+        List<String> owned = getOwnedRegions(p.getName());
+        int lim = getPlayerLimit(p);
+        StringBuilder sb = new StringBuilder("§7Regions (§e" + owned.size() + "§7/§e" + (lim == -1 ? "Unlimited" : lim) + "§7):\n\n");
+        if (owned.isEmpty()) sb.append("§cNo regions found.");
+        else for (String rg : owned) sb.append("§6• §e").append(rg).append("\n");
+
+        FormWindowSimple f = new FormWindowSimple(msg("btn-my-regions").split("\n")[0], sb.toString());
+        f.addButton(new ElementButton(msg("btn-back")));
+        p.showFormWindow(f, F_MY_RG);
+    }
+
+    private void sendCurrentInfo(Player p) {
+        String rg = getRegionAt(p.getLocation());
+        if (rg == null) {
+            p.sendMessage(pMsg("not-in-region"));
+            return;
+        }
+        p.sendMessage("§6Region: §e" + rg + " §7| §6Owner: §f" + regionsConfig.getString(rg + ".owner"));
+        p.sendMessage("§6Residents: §a" + String.join(", ", regionsConfig.getStringList(rg + ".residents")));
+        p.sendMessage("§6Guests: §b" + String.join(", ", regionsConfig.getStringList(rg + ".guests")));
+    }
+
+    private void openGuideMenu(Player p) {
+        String g = "§e1. §fUse Wooden Axe (Left=Pos1, Right=Pos2) for 3D lines.\n" +
+            "§e2. §fOpen /rg -> Create Region to protect your build.\n" +
+            "§e3. §aResident: §fFull build, break & chest access.\n" +
+            "§e4. §bGuest: §fOnly open chests & doors (no break/place).";
+        FormWindowSimple f = new FormWindowSimple(msg("btn-guide").split("\n")[0], g);
+        f.addButton(new ElementButton(msg("btn-back")));
+        p.showFormWindow(f, F_GUIDE);
+    }
+
+    @EventHandler
+    public void onForm(PlayerFormRespondedEvent e) {
+        if (e.wasClosed() || e.getResponse() == null) return;
+        Player p = e.getPlayer();
+        String k = p.getName().toLowerCase();
+        int id = e.getFormID();
+
+        if (id == F_MAIN && e.getResponse() instanceof FormResponseSimple) {
+            int b = ((FormResponseSimple) e.getResponse()).getClickedButtonId();
+            if (b == 0) openManageSelectMenu(p);
+            else if (b == 1) openCreateMenu(p);
+            else if (b == 2) openMyRegionsMenu(p);
+            else if (b == 3) sendCurrentInfo(p);
+            else if (b == 4) openGuideMenu(p);
+        } else if (id == F_CREATE && e.getResponse() instanceof FormResponseCustom) {
+            String name = ((FormResponseCustom) e.getResponse()).getInputResponse(1);
+            if (name != null && !name.trim().isEmpty()) createRegion(p, name.trim());
+        } else if (id == F_MANAGE_LIST && e.getResponse() instanceof FormResponseSimple) {
+            int b = ((FormResponseSimple) e.getResponse()).getClickedButtonId();
+            List<String> owned = listCache.getOrDefault(k, Collections.emptyList());
+            if (b >= 0 && b < owned.size()) openManageRegionMenu(p, owned.get(b));
+            else openMainMenu(p);
+        } else if (id == F_MANAGE_RG && e.getResponse() instanceof FormResponseSimple) {
+            String rg = selectedRegion.get(k);
+            if (rg == null) return;
+            int b = ((FormResponseSimple) e.getResponse()).getClickedButtonId();
+            if (b == 0) openPlayerPicker(p, F_ADD_RES, "§l§aAdd Resident: " + rg);
+            else if (b == 1) openRemoveList(p, rg, "residents", F_REM_RES, "§l§cRemove Resident: " + rg);
+            else if (b == 2) openPlayerPicker(p, F_ADD_GST, "§l§bAdd Guest: " + rg);
+            else if (b == 3) openRemoveList(p, rg, "guests", F_REM_GST, "§l§6Remove Guest: " + rg);
+            else if (b == 4) openFlagsMenu(p, rg);
+            else if (b == 5) openPlayerPicker(p, F_TRANSFER, "§l§eTransfer: " + rg);
+            else if (b == 6) openDeleteConfirm(p, rg);
+            else openManageSelectMenu(p);
+        } else if ((id == F_ADD_RES || id == F_ADD_GST || id == F_TRANSFER) && e.getResponse() instanceof FormResponseCustom) {
+            String rg = selectedRegion.get(k);
+            if (rg == null) return;
+            FormResponseCustom r = (FormResponseCustom) e.getResponse();
+            int idx = r.getDropdownResponse(0).getElementID();
+            List<String> names = listCache.getOrDefault(k, Collections.emptyList());
+            String txt = r.getInputResponse(1);
+            String target = (txt != null && !txt.trim().isEmpty()) ? txt.trim() : (idx > 0 && idx < names.size() ? names.get(idx) : "");
+            if (target.isEmpty()) {
+                p.sendMessage(msg("prefix") + "§cSelect or type a player name!");
+                return;
+            }
+            if (id == F_ADD_RES) addMember(p, rg, target, "residents");
+            else if (id == F_ADD_GST) addMember(p, rg, target, "guests");
+            else transferRegion(p, rg, target);
+        } else if ((id == F_REM_RES || id == F_REM_GST) && e.getResponse() instanceof FormResponseSimple) {
+            String rg = selectedRegion.get(k);
+            int b = ((FormResponseSimple) e.getResponse()).getClickedButtonId();
+            List<String> list = listCache.getOrDefault(k, Collections.emptyList());
+            if (rg != null && b >= 0 && b < list.size()) {
+                removeMember(p, rg, list.get(b), id == F_REM_RES ? "residents" : "guests");
+            } else if (rg != null) {
+                openManageRegionMenu(p, rg);
+            }
+        } else if (id == F_FLAGS && e.getResponse() instanceof FormResponseCustom) {
+            String rg = selectedRegion.get(k);
+            if (rg == null) return;
+            FormResponseCustom r = (FormResponseCustom) e.getResponse();
+            for (int i = 0; i < FLAGS.length; i++) {
+                regionsConfig.set(rg + ".flags." + FLAGS[i], r.getToggleResponse(i));
+            }
+            regionsConfig.save();
+            p.sendMessage(pMsg("flags-updated"));
+        } else if (id == F_DELETE && e.getResponse() instanceof FormResponseSimple) {
+            String rg = selectedRegion.get(k);
+            int b = ((FormResponseSimple) e.getResponse()).getClickedButtonId();
+            if (rg != null && b == 0) deleteRegion(p, rg);
+            else if (rg != null) openManageRegionMenu(p, rg);
+        } else if ((id == F_MY_RG || id == F_GUIDE) && e.getResponse() instanceof FormResponseSimple) {
+            openMainMenu(p);
+        }
+    }
+}
