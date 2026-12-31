@@ -1048,20 +1048,11 @@ public class Main extends PluginBase implements Listener {
                 || id == BlockID.SMOKER || id == BlockID.BREWING_STAND_BLOCK;
     }
 
-    private boolean isInteractable(int id) {
-        return id == BlockID.WOODEN_DOOR_BLOCK || id == BlockID.SPRUCE_DOOR_BLOCK || id == BlockID.BIRCH_DOOR_BLOCK
-                || id == BlockID.JUNGLE_DOOR_BLOCK || id == BlockID.ACACIA_DOOR_BLOCK || id == BlockID.DARK_OAK_DOOR_BLOCK
-                || id == BlockID.TRAPDOOR || id == BlockID.FENCE_GATE || id == BlockID.SPRUCE_FENCE_GATE
-                || id == BlockID.BIRCH_FENCE_GATE || id == BlockID.JUNGLE_FENCE_GATE || id == BlockID.ACACIA_FENCE_GATE
-                || id == BlockID.TRAPDOOR || id == BlockID.FENCE_GATE || id == BlockID.FENCE_GATE_SPRUCE
-                || id == BlockID.FENCE_GATE_BIRCH || id == BlockID.FENCE_GATE_JUNGLE || id == BlockID.FENCE_GATE_ACACIA
-                || id == BlockID.FENCE_GATE_DARK_OAK || id == BlockID.LEVER || id == BlockID.STONE_BUTTON
-                || id == BlockID.WOODEN_BUTTON || id == BlockID.BED_BLOCK || id == BlockID.CRAFTING_TABLE
-                || id == BlockID.ANVIL || id == BlockID.ENCHANTING_TABLE || id == BlockID.NOTEBLOCK
-                || id == BlockID.BEACON || id == BlockID.UNPOWERED_COMPARATOR || id == BlockID.POWERED_COMPARATOR
-                || id == BlockID.UNPOWERED_REPEATER || id == BlockID.POWERED_REPEATER;
+           private boolean isInteractable(int id) {
+        return false;
+    }
 
-    // ==================== REGION MODEL ====================
+// ==================== REGION MODEL ====================
 
     private static class RegionData {
         String name;
