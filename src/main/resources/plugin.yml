@@ -1,24 +1,40 @@
 name: KrikRegion
-main: com.krik.region.Main
-version: "2.0.0"
+main: com.krikcraft.krikregion.Main
+version: 2.1.0
 api: ["1.0.0"]
 author: KrikCraft
-description: GamePE Style Region Protection & UI Menu for Nukkit-MOT
+description: GamePE style Region Protection and /gm toggle plugin for Nukkit-MOT
+softdepend:
+  - EssentialsNK
+  - Multipass
+  - SWorldEdit
 
 commands:
   rg:
-    description: Open KrikRegion menu or manage regions
-    usage: "/rg [pos1|pos2|create|delete|info|list|addresident|removeresident|addguest|removeguest|transfer|setlimit|clear|reload]"
-    aliases: ["region", "krikregion"]
-    permission: krikregion.use
+    description: Open Region Protection Menu
+    usage: /rg
+    aliases:
+      - region
 
 permissions:
-  krikregion.use:
-    description: Allow using /rg commands and menu
-    default: true
-  krikregion.admin:
-    description: Admin bypass and reload/setlimit commands
+  krikregion.gm:
+    description: Allow toggling between Creative and Survival with /gm
     default: op
   krikregion.unlimited:
-    description: Create unlimited regions
+    description: Allow creating unlimited regions
+    default: op
+  krikregion.admin:
+    description: Bypass all region protections and manage any region
+    default: op
+  krikregion.limit.vip:
+    description: Region limit for VIP rank
+    default: false
+  krikregion.limit.mvp:
+    description: Region limit for MVP rank
+    default: false
+  krikregion.limit.creative:
+    description: Region limit for Creative rank
+    default: false
+  krikregion.limit.administer:
+    description: Region limit for Administer rank
     default: op
